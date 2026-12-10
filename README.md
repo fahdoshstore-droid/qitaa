@@ -2,6 +2,14 @@
 
 **QITAA** is an open-source car parts sourcing agent that automates the workflow of finding, pricing, and ordering auto parts from US stores and delivering them to Saudi Arabia with full landed-cost calculation and Arabic WhatsApp quote formatting.
 
+## Status and proven workflow (Dec 2026)
+
+The sourcing workflow has been run end to end on real customer orders (one completed: paid, purchased, shipped, cleared and delivered).
+
+- [docs/STATUS.md](docs/STATUS.md): what is built, what is proven, what is still a prototype
+- [docs/WORKFLOW.md](docs/WORKFLOW.md): the proven order workflow and pricing formula
+- [docs/SOURCING_SOP.md](docs/SOURCING_SOP.md): step-by-step sourcing and quoting procedure
+
 ## What It Does
 
 1. **Searches** US auto parts stores — RockAuto, eBay, and GMPartsGiant — in parallel for any list of part numbers.
