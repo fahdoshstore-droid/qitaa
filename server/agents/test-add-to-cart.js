@@ -10,8 +10,8 @@ async function test() {
 
   const result = await USAAgent.addToCart(
     [
-      { partNumber: '20832044', name: 'Parking Brake Lever', qty: 1 },
-      { partNumber: 'PF61E', name: 'Oil Filter AC Delco', qty: 1 },
+      { partNumber: '20832044', brand: 'GM Genuine', name: 'Parking Brake Lever', qty: 1 },
+      { partNumber: 'PF61E', brand: 'ACDelco', name: 'Oil Filter AC Delco', qty: 1 },
     ],
     {
       headless: true,   // headless for test

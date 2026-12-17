@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ذيب | بحث قطع الغيار</title>
+<style>
+:root{--bg:#0a0e14;--surface:#111827;--surface2:#1a2332;--border:#253248;--text:#e8edf4;--muted:#8b98ab;--accent:#10b981;--gold:#d4a843;--red:#ef4444;--radius:12px}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Tahoma,Arial,sans-serif}
+body{background:var(--bg);color:var(--text);min-height:100vh;padding:20px}
+.container{max-width:1100px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:18px 22px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:18px}
+.brand{display:flex;align-items:center;gap:10px}
+.brand h1{font-size:19px;font-weight:700}
+.brand h1 span{color:var(--gold)}
+.status{display:flex;align-items:center;gap:8px;font-size:13px;padding:7px 14px;border-radius:20px;border:1px solid var(--border);background:var(--surface2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.dot.on{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.dot.off{background:var(--red)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:18px}
+.row{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+input[type=text]{flex:1;min-width:220px;padding:13px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:16px;outline:none}
+input[type=text]:focus{border-color:var(--accent)}
+input::placeholder{color:var(--muted)}
+select{padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:14px;outline:none;cursor:pointer}
+.hint{font-size:12px;color:var(--muted);line-height:1.8}
+.hint code{background:var(--surface2);padding:1px 7px;border-radius:5px;color:var(--gold);direction:ltr;display:inline-block}
+.rhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.rhead h2{font-size:15px;color:var(--muted);font-weight:600}
+.tag{font-size:12px;padding:4px 12px;border-radius:12px;background:var(--surface2);border:1px solid var(--border);color:var(--muted)}
+.tag.live{color:var(--accent);border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;transition:border-color .15s}
+.card:hover{border-color:var(--accent)}
+.ctop{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;gap:8px}
+.card h3{font-size:16px}
+.en{font-size:12px;color:var(--muted);direction:ltr;text-align:right;margin-top:3px}
+.badge{font-size:11px;padding:4px 10px;border-radius:10px;font-weight:700;white-space:nowrap}
+.badge.ok{background:rgba(16,185,129,.12);color:var(--accent)}
+.badge.no{background:rgba(239,68,68,.12);color:var(--red)}
+.meta{font-size:13px;color:var(--muted);line-height:1.9}
+.meta b{color:var(--text)}
+.price{font-size:21px;font-weight:800;color:var(--gold);margin-top:6px}
+.oem{font-size:11px;color:var(--muted);direction:ltr;text-align:right;margin-top:5px;font-family:monospace}
+.empty{text-align:center;padding:50px 20px;color:var(--muted);background:var(--surface);border:1px dashed var(--border);border-radius:var(--radius)}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand"><span style="font-size:26px">🐺</span><h1>بحث قطع الغيار <span>ذيب</span></h1></div>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusLabel">فحص الاتصال...</span></div>
+    <a style="color:#7ddbb8" href="/source">توريد بالرقم من أمريكا وبريطانيا والصين ↗</a>
+  </header>
+
+  <div class="panel">
+    <div class="row">
+      <input type="text" id="q" placeholder="اكتب بالعامية: صدام، دبة، طرمبة، هوّاية، بواجي...">
+    </div>
+    <div class="row">
+      <select id="brand">
+        <option value="">كل الماركات</option>
+        <option>رنج روفر</option><option>لاند روفر</option><option>تويوتا</option>
+        <option>لكزس</option><option>مرسيدس</option><option>بي إم دبليو</option><option>بورش</option>
+      </select>
+      <select id="condition">
+        <option value="">كل الحالات</option>
+        <option value="new">جديد أصلي</option>
+        <option value="oem">OEM</option>
+        <option value="used">تشليح</option>
+      </select>
+      <select id="origin">
+        <option value="">كل المصادر</option>
+        <option value="uk">UK Spec</option>
+        <option value="us">US Spec</option>
+        <option value="gcc">خليجي</option>
+      </select>
+    </div>
+    <div class="hint" id="interp">💡 البحث live — يفلتر مع الكتابة. القاموس يفهم العامية ويحولها للمسمى الفني.</div>
+  </div>
+
+  <div class="rhead">
+    <h2 id="count"></h2>
+    <span class="tag" id="src"></span>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" style="display:none">🔍 ما لقينا نتائج — جرب مسمى ثاني</div>
+</div>
+
+<script>
+const API = '';  // نفس الـ origin — الـ backend يقدّم هذي الصفحة
+const CONDITION_AR = {new:'جديد أصلي',oem:'OEM',used:'تشليح'};
+const ORIGIN_AR = {uk:'UK Spec',us:'US Spec',gcc:'خليجي'};
+let online = false, debounce = null;
+
+async function health(){
+  const dot = document.getElementById('dot');
+  const lbl = document.getElementById('statusLabel');
+  try{
+    const r = await fetch(API + '/health');
+    online = r.ok;
+  }catch{ online = false; }
+  dot.className = 'dot ' + (online ? 'on' : 'off');
+  lbl.textContent = online ? 'QITAA متصل' : 'غير متصل بالخادم';
+}
+
+async function search(){
+  const body = {
+    query: document.getElementById('q').value,
+    brand: document.getElementById('brand').value,
+    condition: document.getElementById('condition').value,
+    origin: document.getElementById('origin').value
+  };
+  try{
+    const r = await fetch(API + '/api/parts/search', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(body)
+    });
+    const data = await r.json();
+    render(data.results || [], true);
+    if(data.nl_interpretation && data.nl_interpretation !== 'all'){
+      document.getElementById('interp').textContent = '🧠 فهم البحث: ' + data.nl_interpretation;
+    }
+  }catch{
+    render([], false);
+  }
+}
+
+function render(results, live){
+  const grid = document.getElementById('grid');
+  const empty = document.getElementById('empty');
+  document.getElementById('count').textContent = 'النتائج (' + results.length + ')';
+  const tag = document.getElementById('src');
+  tag.textContent = live ? 'كتالوج تجريبي محلي' : '⚠ الخادم غير متاح';
+  tag.className = 'tag' + (live ? ' live' : '');
+  empty.style.display = results.length ? 'none' : 'block';
+  grid.innerHTML = results.map(p => `
+    <div class="card">
+      <div class="ctop">
+        <div><h3>${p.name_ar}</h3><div class="en">${p.name_en||''}</div></div>
+        <span class="badge ${p.available?'ok':'no'}">${p.available?'متوفر':'غير متوفر'}</span>
+      </div>
+      <div class="meta"><div><b>${p.brand}</b> — ${p.model||''}</div>
+      <div>${CONDITION_AR[p.condition]||''} · ${ORIGIN_AR[p.origin]||''}</div></div>
+      <div class="price">${Number(p.price).toLocaleString('en')} ريال</div>
+      ${p.oem_number?`<div class="oem">OEM: ${p.oem_number}</div>`:''}
+    </div>`).join('');
+}
+
+['q','brand','condition','origin'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(search, 250);
+  });
+});
+
+health();
+search();          // يعرض كل القطع فوراً عند الفتح
+setInterval(health, 30000);
+</script>
+</body>
+</html>
