@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ذيب | عرض المحلات</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg0:#050810;--bg1:#0a0e14;--surface:#111827;--surface2:#1a2332;--border:#253248;--border-top:#2f3d57;--text:#e8edf4;--muted:#8b98ab;--accent:#10b981;--gold:#d4a843;--wa:#25d366}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Cairo',Tahoma,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+html,body{min-height:100%}
+body{
+  background:var(--bg1);
+  background-image:radial-gradient(ellipse 80% 45% at 50% 0%,rgba(16,185,129,.06),transparent 60%),linear-gradient(180deg,var(--bg0),var(--bg1) 40%);
+  color:var(--text);min-height:100vh;display:flex;justify-content:center;
+}
+.phone{width:100%;max-width:430px;padding:26px 16px 44px}
+.hero{text-align:center;padding:22px 0 18px}
+.hero .crest{
+  width:96px;height:96px;margin:0 auto 12px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  border:1px solid rgba(212,168,67,.55);
+  box-shadow:0 0 24px rgba(212,168,67,.12),inset 0 0 18px rgba(16,185,129,.05);
+  background:radial-gradient(circle at 50% 40%,rgba(16,185,129,.07),transparent 70%);
+}
+.hero .wolf{font-size:42px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.4))}
+.hero h1{font-size:23px;font-weight:800;margin-top:6px;letter-spacing:.2px;
+  background:linear-gradient(90deg,#b8862e,#d4a843 55%,#e8c66a);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--muted);font-size:14px;margin-top:8px;line-height:1.8;font-weight:400}
+.props{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:22px}
+.prop{
+  background:linear-gradient(180deg,rgba(26,35,50,.55),rgba(17,24,39,.4));
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border:1px solid var(--border);border-top:1px solid var(--border-top);
+  border-radius:14px;padding:13px 8px;text-align:center
+}
+.prop .big{font-size:19px;font-weight:800;color:var(--accent)}
+.prop .big.gold{color:var(--gold)}
+.prop .sm{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.55;font-weight:400}
+.stage{
+  background:linear-gradient(180deg,rgba(17,24,39,.7),rgba(10,14,20,.7));
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  border:1px solid var(--border);border-top:1px solid var(--border-top);
+  border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px;min-height:200px
+}
+.stage-title{font-size:13px;color:var(--muted);text-align:center;font-weight:600}
+.bubble{
+  max-width:88%;padding:12px 14px;border-radius:14px;font-size:14px;line-height:1.85;font-weight:400;
+  display:none;opacity:0;transform:translateY(14px);
+  transition:opacity .6s cubic-bezier(0.16,1,0.3,1),transform .6s cubic-bezier(0.16,1,0.3,1)
+}
+.bubble.show{display:block;opacity:1;transform:translateY(0)}
+.bubble .who{font-size:11px;color:var(--muted);margin-bottom:5px;font-weight:600}
+.customer{
+  background:linear-gradient(180deg,rgba(26,35,50,.85),rgba(20,28,42,.85));
+  border:1px solid var(--border);
+  box-shadow:0 6px 18px rgba(0,0,0,.25);align-self:flex-start
+}
+.system{
+  background:linear-gradient(180deg,rgba(16,185,129,.10),rgba(16,185,129,.06));
+  border:1px solid rgba(16,185,129,.32);
+  box-shadow:0 6px 22px rgba(16,185,129,.10);align-self:flex-end
+}
+.system .who{color:var(--accent)}
+.shop{
+  background:linear-gradient(180deg,rgba(37,211,102,.09),rgba(37,211,102,.05));
+  border:1px solid rgba(37,211,102,.30);
+  box-shadow:0 6px 22px rgba(37,211,102,.10);align-self:flex-start
+}
+.shop .who{color:var(--wa)}
+.mono{
+  font-family:monospace;direction:ltr;display:inline-block;
+  background:rgba(212,168,67,.12);color:var(--gold);
+  padding:1px 9px;border:1px solid rgba(212,168,67,.30);border-radius:6px;font-size:13px
+}
+.tag2{display:inline-block;background:rgba(17,24,39,.7);border:1px solid var(--border);border-radius:8px;padding:2px 9px;font-size:12px;margin:2px 2px 2px 0;font-weight:600}
+.cta{
+  margin-top:18px;width:100%;padding:16px;border:none;border-radius:14px;font-size:17px;font-weight:800;cursor:pointer;
+  color:#04110b;background:linear-gradient(180deg,#14c08a,#0fa372);
+  box-shadow:0 8px 24px rgba(16,185,129,.30),0 2px 0 rgba(0,0,0,.2) inset;
+  animation:glow 3s ease-in-out infinite;transition:transform .15s
+}
+.cta:active{opacity:.7;transform:translateY(1px)}
+.cta.gold{background:linear-gradient(180deg,#e0b85a,#c79a36);box-shadow:0 8px 24px rgba(212,168,67,.28);animation:none}
+@keyframes glow{0%,100%{box-shadow:0 8px 24px rgba(16,185,129,.30),0 2px 0 rgba(0,0,0,.2) inset}50%{box-shadow:0 8px 28px rgba(16,185,129,.48),0 2px 0 rgba(0,0,0,.2) inset}}
+.deal{display:none;margin-top:22px}
+.deal.show{display:block}
+.deal h2{font-size:17px;margin-bottom:14px;color:var(--gold);text-align:center;font-weight:800}
+.deal-row{
+  display:flex;align-items:flex-start;gap:12px;background:linear-gradient(180deg,rgba(17,24,39,.7),rgba(10,14,20,.6));
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  border:1px solid var(--border);border-right:1px solid rgba(212,168,67,.25);
+  border-radius:14px;padding:14px;margin-bottom:11px;
+  opacity:0;transform:translateY(12px);transition:opacity .5s cubic-bezier(0.16,1,0.3,1),transform .5s cubic-bezier(0.16,1,0.3,1)
+}
+.deal.show .deal-row{opacity:1;transform:translateY(0)}
+.deal.show .deal-row:nth-child(1){transition-delay:.15s}
+.deal.show .deal-row:nth-child(2){transition-delay:.30s}
+.deal.show .deal-row:nth-child(3){transition-delay:.45s}
+.deal.show .deal-row:nth-child(4){transition-delay:.60s}
+.deal-row .ic{font-size:22px;line-height:1}
+.deal-row .tx{font-size:14px;line-height:1.8;font-weight:400}
+.deal-row .tx b{color:var(--accent)}
+.footer{
+  text-align:center;color:var(--muted);font-size:12px;margin-top:26px;line-height:1.9;font-weight:400;
+  padding-top:18px;border-top:1px solid transparent;
+  border-image:linear-gradient(90deg,transparent,rgba(212,168,67,.45),transparent) 1
+}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="hero">
+    <div class="crest"><div class="wolf">🐺</div></div>
+    <h1>قطع غيار <span>ذيب</span></h1>
+    <p>أجيب لك زبائن لاند روفر جاهزين للشراء —<br>بطلبات مصنّفة وجاهزة للتسعير</p>
+  </div>
+  <div class="props">
+    <div class="prop"><div class="big">3</div><div class="sm">قروبات لاند روفر نشطة</div></div>
+    <div class="prop"><div class="big gold">OEM</div><div class="sm">طلب جاهز بالرقم الفني</div></div>
+    <div class="prop"><div class="big gold">0 ريال</div><div class="sm">بدون أي تكلفة عليك</div></div>
+  </div>
+  <div class="stage">
+    <div class="stage-title">— شوف كيف يوصلك الطلب —</div>
+    <div class="bubble customer" id="b1">
+      <div class="who">🧑 عميل من القروب</div>
+      السلام عليكم.. أبغى مساعدات هوائية يمين أمامي لرنج روفر فوق ٢٠٢٠ وياليت أسعار الدبة كمان حقت الفيلار
+    </div>
+    <div class="bubble system" id="b2">
+      <div class="who">🐺 نظام ذيب — تصنيف تلقائي</div>
+<span class="tag2">Front Air Suspension Strut — RH</span>
+      <span class="tag2">Range Rover L405 2020+</span>
+      <span class="tag2">Turbocharger — Velar P400</span>
+      <div style="margin-top:6px">OEM: <span class="mono">LR034261</span> · <span class="mono">LR125990</span></div>
+    </div>
+    <div class="bubble shop" id="b3">
+      <div class="who">🏪 الرسالة اللي توصلك أنت</div>
+      طلب رقم <span class="mono">#104</span><br>
+      قطعة: مساعد هوائي أمامي يمين<br>
+      OEM: <span class="mono">LR034261</span><br>
+      الموديل: Vogue L405 2020+<br>
+      <b style="color:var(--wa)">المطلوب منك: السعر + التوفر + الحالة. بس.</b>
+    </div>
+    <div class="bubble system" id="b4">
+      <div class="who">🐺 وبعد ردّك</div>
+      عرضك يوصل العميل باسم محلك، والبيع لك بسعرك كامل. الزبون يجيك جاهز — يعرف السعر ومقرر.
+    </div>
+  </div>
+  <button class="cta" id="playBtn" onclick="play()">▶ شغّل العرض</button>
+  <div class="deal" id="deal">
+    <h2>الاتفاق — بسيط وواضح</h2>
+    <div class="deal-row"><div class="ic">📥</div><div class="tx">توصلك الطلبات <b>جاهزة ومصنّفة</b> — بدون وصف عامي تخمّن منه، وبدون زبون يفاصل ساعة</div></div>
+    <div class="deal-row"><div class="ic">⏱️</div><div class="tx">التزامك الوحيد: <b>رد بالسعر والتوفر خلال ساعتين</b> وقت الدوام — رسالة واتساب وحدة</div></div>
+    <div class="deal-row"><div class="ic">💰</div><div class="tx">البيع لك <b>بسعرك كامل</b> — هامشي فوق سعرك، مو منه. كل زبون أجيبه لك = ربح صافي إضافي</div></div>
+    <div class="deal-row"><div class="ic">🤝</div><div class="tx">بدون عقود وبدون رسوم — <b>تجربة شهر</b>، ما ناسبك؟ توقف بكلمة</div></div>
+    <button class="cta gold" onclick="reset()">↻ إعادة العرض</button>
+  </div>
+  <div class="footer">فهد المهنا · ذيب لقطع الغيار · المنطقة الشرقية</div>
+</div>
+<script>
+var playing = false;
+function play(){
+  if(playing) return;
+  playing = true;
+  var btn = document.getElementById('playBtn');
+  btn.style.opacity = .4;
+  var ids = ['b1','b2','b3','b4'];
+  ids.forEach(function(id, i){
+    setTimeout(function(){
+      var el = document.getElementById(id);
+      el.classList.add('show');
+      el.scrollIntoView({behavior:'smooth', block:'nearest'});
+      if(i === ids.length - 1){
+        setTimeout(function(){
+          document.getElementById('deal').classList.add('show');
+          btn.style.display = 'none';
+          document.getElementById('deal').scrollIntoView({behavior:'smooth'});
+        }, 900);
+      }
+    }, 1100 * (i + 1));
+  });
+}
+function reset(){
+  playing = false;
+  var ids = ['b1','b2','b3','b4'];
+  ids.forEach(function(id){ document.getElementById(id).classList.remove('show'); });
+  document.getElementById('deal').classList.remove('show');
+  var btn = document.getElementById('playBtn');
+  btn.style.display = 'block';
+  btn.style.opacity = 1;
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+</script>
+</body>
+</html>

@@ -9,7 +9,7 @@
 const express = require('express');
 const cors = require('cors');
 
-const agents = require('./agents');
+
 const app = express();
 
 app.use(cors({
@@ -23,22 +23,6 @@ app.use(express.json());
 const apiRoutes = require('./routes/api');
 app.use('/api', apiRoutes);
 
-// ── Agent status ───────────────────────────────────────────────
-const agentsStatus = {};
-for (const [key, agent] of Object.entries(agents)) {
-  agentsStatus[key] = {
-    id: key,
-    name: agent.name,
-    icon: agent.icon,
-    description: agent.description,
-    status: agent.status,
-  };
-}
-
-app.get('/api/agents', (req, res) => {
-  res.json(agentsStatus);
-});
-
 // ── Health check ───────────────────────────────────────────────
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'qitaa' });
@@ -46,6 +30,7 @@ app.get('/health', (req, res) => {
 
 // ── Start ──────────────────────────────────────────────────────
 const PORT = process.env.PORT || 3456;
-app.listen(PORT, () => {
-  console.log(`🦎 QITAA Parts Sourcing on port ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => console.log('QITAA on port ' + PORT));
+}
+module.exports = app;

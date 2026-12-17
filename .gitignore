@@ -27,3 +27,8 @@ Thumbs.db
 public/
 yolov8m.pt
 .vercel
+
+data/
+__pycache__/
+.pytest_cache/
+.venv/

@@ -1,0 +1,95 @@
+<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>توريد | QITAA</title>
+<style>
+body{background:#101720;color:#eff4f6;font:16px/1.7 Tahoma,Arial;margin:24px auto;max-width:850px;padding:0 16px}
+a{color:#7ddbb8}section,article{padding:18px;background:#182535;border-radius:14px;margin:16px 0}
+input,select,button{font:inherit;padding:7px;background:#101720;border:1px solid #40556c;color:white;border-radius:7px;max-width:100%;box-sizing:border-box;margin:4px}
+button{background:#7ddbb8;color:#102431;cursor:pointer;font-weight:bold}label{display:inline-block;font-size:14px}input{display:block;width:172px}small{display:block;color:#adc1d7}output{display:block;color:#ffda97;white-space:pre-line}
+</style>
+<a href="/">الكتالوج المحلي</a><h1>QITAA · طلب توريد</h1>
+<section id="entry"><label>السيارة<input id="car" placeholder="Fiat 500L 2015"></label>
+<select id="region" aria-label="سوق التوريد"><option value="all">جميع الأسواق</option><option value="usa">أمريكا</option><option value="uk">بريطانيا</option><option value="china">الصين</option></select>
+<div id="rows"></div><button id="plus">+ قطعة</button><button id="run">بحث لدى الموردين</button>
+<label>استيراد مسودة<input type="file" id="load" accept=".json,.jsonl"></label>
+<small>تأكد من الأصالة والمطابقة برقم الشاصي لدى المورد قبل الطلب.</small></section>
+<output id="msg"></output><div id="offers"></div>
+<section id="fees"><h2>تكلفة الوصول</h2>
+<label>ريال لكل دولار<input type="number" id="USD" value="3.75"></label>
+<label>ريال لكل جنيه<input type="number" id="GBP"></label>
+<label>ريال لكل يوان<input type="number" id="CNY"></label>
+<label>إجمالي الشحن بالريال<input type="number" id="ship"></label>
+<label>الضرائب والرسوم بالريال<input type="number" id="tax"></label>
+<label>العمولة ٪<input type="number" id="fee" value="0"></label>
+<small>اجمع الشحن الداخلي وتكلفة كل طرد من <a target="_blank" rel="noopener" href="https://www.shopandship.com/ar/ratecalculator">Shop &amp; Ship</a>. اترك أي مبلغ مجهول فارغًا.</small>
+<button id="calc">احتساب السلة المحلية</button> <a id="save" hidden download="QITAA-draft.json">حفظ المسودة</a>
+<output id="total"></output></section>
+<script>
+const $=id=>document.getElementById(id), make=(tag,value='')=>{const e=document.createElement(tag);e.textContent=value;return e};
+let selected=[],ref=null,version=0;
+function reset(full=true){
+  version++;$('total').textContent='';$('save').hidden=true;
+  if(full){selected=[];$('offers').replaceChildren();$('msg').textContent=''}
+}
+function row(p={}){
+  const div=make('div');
+  for(const [k,label,val] of [['partNumber','رقم المصنع',p.partNumber??p.oem],['brand','العلامة',p.brand],['qty','الكمية',p.qty??1],['weightKg','وزن الوحدة كجم',p.weightKg]]){
+    const l=make('label',label),i=make('input');i.name=k;i.value=val??'';i.dir='ltr';
+    if(['qty','weightKg'].includes(k))i.type='number';l.append(i);div.append(l)
+  }
+  const del=make('button','حذف');del.onclick=()=>{div.remove();reset()};div.append(del);$('rows').append(div)
+}
+function request(){
+  const num=id=>$(id).value===''?null:Number($(id).value);
+  const parts=[...$('rows').children].map(d=>Object.fromEntries([...d.querySelectorAll('input')].map(i=>[i.name,i.type==='number'?(i.value?Number(i.value):null):i.value.trim()])));
+  if(!parts.length||parts.some(p=>!p.brand||!p.partNumber||!p.qty))throw Error('أكمل العلامة ورقم القطعة والكمية');
+  return {parts,request_id:ref,region:$('region').value,car:$('car').value,fx:{USD:num('USD'),GBP:num('GBP'),CNY:num('CNY')},commission:num('fee')/100,shippingSar:num('ship'),feesSar:num('tax')};
+}
+async function post(path,data){
+  const res=await fetch('/api/parts/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const r=await res.json();if(!res.ok)throw Error(r.detail||r.error);return r
+}
+function link(url,name){const a=make('a',name);a.href=url;a.target='_blank';a.rel='noopener';return a}
+function show(p,i,groups,offers){
+  const box=make('article');box.append(make('strong',p.brand+' '+p.partNumber));
+  for(const [country,stores] of Object.entries(groups)){
+    const line=make('div',country+' · ');
+    for(const s of Object.values(stores))line.append(link(s.url,s.store+' ('+s.status+')'),'  ');
+    box.append(line)
+  }
+  if(offers.length){
+    const sel=make('select'),view=make('span');sel.append(new Option('اختر عرضًا',''));
+    offers.forEach((s,k)=>sel.append(new Option([s.seller,s.price,s.currency].join(' '),k)));
+    sel.onchange=()=>{reset(false);const o=offers[sel.value];selected[i]=o;view.replaceChildren();if(o)view.append(link(o.url,'راجع العرض ↗'))};
+    box.append(sel,view);if(selected[i]){sel.value='0';sel.onchange()}
+  }else box.append(make('small','لا يوجد عرض مؤكد آليًا. راجع الروابط أعلاه.'));
+  $('offers').append(box)
+}
+$('run').onclick=async()=>{
+  reset();const v=version;$('msg').textContent='جارٍ البحث…';
+  try{const r=await post('source',request());if(v!==version)return;
+    $('msg').textContent=Object.entries(r.regions).map(([k,s])=>k+' · '+s.status).join(' | ');
+    r.parts.forEach((p,i)=>show(p,i,r.region==='all'?p.stores:{[r.region]:p.stores},p.offers))
+  }catch(e){if(v===version)$('msg').textContent=e.message}
+};
+$('calc').onclick=async()=>{
+  reset(false);const v=version;
+  try{const data={...request(),selections:selected.filter(Boolean)};
+    const r=await post('add-to-cart',data);if(v!==version)return;
+    const s=r.summary,amount=x=>x==null?'معلّق':x.toFixed(2)+' ريال';
+    $('total').textContent=[...r.parcels.map(p=>p.seller+' · '+(p.goodsKg??'؟')+' كجم'),'القطع '+amount(s.partsSar),'مع الشحن '+amount(s.deliveredSar),'بعد الرسوم والعمولة '+amount(r.cost?.sellingPrice.sar),'مسودة محلية فقط. لم يتم الشراء.'].join('\n');
+    if($('save').href)URL.revokeObjectURL($('save').href);
+    $('save').href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));$('save').hidden=false
+  }catch(e){if(v===version)$('total').textContent=e.message}
+};
+$('load').onchange=async()=>{
+  try{const file=$('load').files[0];if(!file||file.size>100000)throw Error();
+    const data=JSON.parse(await file.text());
+    const r=await post('add-to-cart',{...data,mode:'draft'});
+    reset();ref=r.request_id;$('rows').replaceChildren();$('car').value=r.car;$('region').value=r.region;
+    $('ship').value=r.summary.shippingSar??'';$('tax').value=r.summary.feesSar??'';$('fee').value=r.summary.commission*100;
+    for(const c of ['USD','GBP','CNY'])$(c).value=data.fx?.[c]??(c==='USD'?3.75:'');
+    r.items.forEach((p,i)=>{row(p);if(p.selected){selected[i]={...p.selected,partNumber:p.partNumber};show(p,i,{},[selected[i]])}});
+    $('calc').click()
+  }catch{$('msg').textContent='تعذر استيراد الطلب'}
+};
+$('entry').oninput=()=>reset();$('fees').oninput=()=>reset(false);$('plus').onclick=()=>{reset();row()};row()
+</script></html>
