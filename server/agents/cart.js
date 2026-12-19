@@ -34,9 +34,10 @@ function draft(input, region) {
       Object.hasOwn(req.fx,s.currency),'Invalid listing');
     check(s.moq == null || (Number.isInteger(s.moq) && s.moq>0 && s.moq<=p.qty),'Minimum quantity not met');
     check(s.available == null || (Number.isInteger(s.available) && s.available>=p.qty),'Insufficient stock');
+    check(s.isNew===true && s.inStock===true,'Listing must be confirmed new and in stock');
     used.add(s);
     const {seller,price,currency,url,brand,region:market} = s;
-    return {...p,brand,selected:{seller,price,currency,url,brand,region:market},added:false};
+    return {...p,brand,selected:{seller,price,currency,url,brand,region:market,isNew:true,inStock:true},added:false};
   });
   check(used.size===selections.length,'Part number or brand mismatch');
   const parcels = [];

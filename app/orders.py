@@ -18,11 +18,13 @@ ORDERS_PATH = os.environ.get(
     "QITAA_ORDERS_PATH",
     os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "orders.json"),
 )
+# Order of the proven workflow: Fahad approves before a quote goes to the customer.
 STATUSES = [
-    "draft", "quoted", "approved", "invoiced", "paid",
+    "draft", "approved", "quoted", "invoiced", "paid",
     "purchased", "shipped", "delivered", "cancelled",
 ]
-PENDING_KEYS = ["parts_or_fx", "shipping", "fees_and_taxes", "fitment"]
+PENDING_KEYS = ["parts_or_fx", "shipping", "shipping_source", "fees_and_taxes", "fitment", "approval"]
+OPEN_STATUSES = {"draft", "cancelled"}
 TOTAL_KEYS = ["partsSar", "shippingSar", "feesSar", "landedSar", "sellingSar", "collectedSar"]
 _lock = threading.Lock()
 
@@ -65,6 +67,18 @@ def _text(value, limit=300):
     return str(value or "").strip()[:limit]
 
 
+def _gate(order: dict, status: str, approved_by: str = "", current: str | None = None) -> None:
+    """No status past draft while anything is pending. Leaving draft needs a named approver."""
+    if status in OPEN_STATUSES:
+        return
+    pending = [p for p in order.get("pending") or [] if p != "approval"]
+    if pending:
+        raise HTTPException(409, "Cannot move to " + status + " while pending: " + ", ".join(pending))
+    leaving_draft = current in (None, "draft", "cancelled")
+    if leaving_draft and not (approved_by or order.get("approvedBy")):
+        raise HTTPException(409, "Fahad's approval (approvedBy) is required before " + status)
+
+
 def _record(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise HTTPException(400, "Order must be an object")
@@ -104,6 +118,11 @@ def _record(payload: dict) -> dict:
             record["totals"][key] = _amount(given, key)
     if payload.get("collectedSar") is not None:
         record["totals"]["collectedSar"] = _amount(payload["collectedSar"], "collectedSar")
+    approved_by = _text(payload.get("approvedBy"), 80)
+    _gate(record, status, approved_by)
+    if approved_by and status not in OPEN_STATUSES:
+        record["approvedBy"] = approved_by
+        record["pending"] = [p for p in record["pending"] if p != "approval"]
     stamp = _now()
     record.update(created_at=stamp, updated_at=stamp,
                   history=[{"status": status, "at": stamp, "note": record["note"]}])
@@ -155,8 +174,14 @@ def update_order(order_id: str, payload: dict):
         if "status" in payload:
             status = _status(payload["status"])
             if status != order["status"]:
+                approved_by = _text(payload.get("approvedBy"), 80)
+                _gate(order, status, approved_by, order["status"])
+                if approved_by and status not in OPEN_STATUSES:
+                    order["approvedBy"] = approved_by
+                    order["pending"] = [p for p in order.get("pending") or [] if p != "approval"]
                 order["status"] = status
-                order["history"].append({"status": status, "at": _now(), "note": note})
+                order["history"].append({"status": status, "at": _now(), "note": note,
+                                         **({"approvedBy": approved_by} if approved_by else {})})
         if note:
             order["note"] = note
         for key in TOTAL_KEYS:

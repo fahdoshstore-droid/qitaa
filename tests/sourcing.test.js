@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const dispatch=require('../server/sourcing');
 const {PartsAgent}=require('../server/agents/parts-agent');
 const part={oem:'123AA',brand:'ABC',weightKg:1.2,qty:2};
-const listing={partNumber:'123AA',brand:'ABC',seller:'test',price:15,currency:'GBP',region:'uk',url:'https://www.ebay.co.uk/itm/123'};
+const listing={partNumber:'123AA',brand:'ABC',seller:'test',price:15,currency:'GBP',region:'uk',url:'https://www.ebay.co.uk/itm/123',isNew:true,inStock:true};
 const data={parts:[part],region:'uk',commission_rate:0,fx:{GBP:5},selections:[listing]};
 test('quantity, weight, zero commission and explicit free shipping',async()=>{
   const r=await dispatch('cart',{...data,shipping_sar:0,feesSar:0});
@@ -15,7 +15,7 @@ test('unknown shipping does not become free',async()=>{
 });
 test('unknown FX stays unresolved',async()=>assert.equal((await dispatch('cart',{...data,fx:{}})).summary.partsSar,null));
 test('reject substitution, MOQ, invalid links, qty and region',async()=>{
-  for(const changes of [{brand:'xyz'},{partNumber:'123AAX'},{moq:3},{available:1},{url:'https://evil.example'},{region:'usa'}])
+  for(const changes of [{brand:'xyz'},{partNumber:'123AAX'},{moq:3},{available:1},{url:'https://evil.example'},{region:'usa'},{isNew:false},{inStock:false},{isNew:undefined},{inStock:undefined}])
     await assert.rejects(dispatch('cart',{...data,selections:[{...listing,...changes}]}));
   for(const changes of [{region:'xx'},{parts:[{...part,qty:0}]},{mode:'rockauto'}])
     await assert.rejects(dispatch('cart',{...data,...changes}));
@@ -53,22 +53,21 @@ test('structured site offer requires origin and MPN',async()=>{
   assert.equal((await agent.searchPart('123AA','uk','ABC')).ebay.found,false);
 });
 test('genuine Mopar dealer listing is accepted for a US draft',async()=>{
-  const sel={partNumber:'68211488AA',brand:'Mopar',seller:'MoparPartsGiant',price:79.58,currency:'USD',region:'usa',
+  const sel={partNumber:'68211488AA',brand:'Mopar',seller:'MoparPartsGiant',price:79.58,currency:'USD',region:'usa',isNew:true,inStock:true,
     url:'https://www.moparpartsgiant.com/parts/mopar-front-disc-brake~68211488aa.html'};
   const r=await dispatch('cart',{parts:[{oem:'68211488AA',brand:'Mopar',qty:1}],region:'usa',selections:[sel]});
   assert.equal(r.items[0].selected.seller,'MoparPartsGiant');assert.equal(r.summary.partsSar,298.43);assert.equal(r.paid,false);
 });
 const fiat={request_id:'T-1',car:'Test car',region:'usa',commission_rate:0.2,shippingSar:400,
   parts:[{oem:'68211488AA',brand:'Mopar',qty:1},{oem:'68211493AA',brand:'Mopar',qty:1}],
-  selections:[{partNumber:'68211488AA',brand:'Mopar',seller:'MoparPartsGiant',price:79.58,currency:'USD',region:'usa',url:'https://www.moparpartsgiant.com/parts/mopar-front-disc-brake~68211488aa.html'},
-    {partNumber:'68211493AA',brand:'Mopar',seller:'MoparPartsGiant',price:73.57,currency:'USD',region:'usa',url:'https://www.moparpartsgiant.com/parts/mopar-rear-disc-brake~68211493aa.html'}]};
+  selections:[{partNumber:'68211488AA',brand:'Mopar',seller:'MoparPartsGiant',price:79.58,currency:'USD',region:'usa',isNew:true,inStock:true,url:'https://www.moparpartsgiant.com/parts/mopar-front-disc-brake~68211488aa.html'},
+    {partNumber:'68211493AA',brand:'Mopar',seller:'MoparPartsGiant',price:73.57,currency:'USD',region:'usa',isNew:true,inStock:true,url:'https://www.moparpartsgiant.com/parts/mopar-rear-disc-brake~68211493aa.html'}]};
 test('customs 5% and VAT 15% are computed when fees are not entered',async()=>{
   const r=await dispatch('cart',fiat);
   assert.equal(r.summary.duties.source,'formula');assert.equal(r.summary.duties.customsSar,48.72);
   assert.equal(r.summary.duties.vatSar,153.45);assert.equal(r.summary.landedSar,1176.48);
-  assert.equal(r.cost.sellingPrice.sar,1411.78);assert.deepEqual(r.summary.pending,['fitment']);
-  const ok=await dispatch('cart',{...fiat,fitmentReference:'VIN checked'});
-  assert.match(ok.whatsapp,/1411\.78/);
+  assert.equal(r.cost.sellingPrice.sar,1411.78);assert.deepEqual(r.summary.pending,['shipping_source','fitment','approval']);
+  assert.equal(r.whatsapp,null);
 });
 test('entered fees override the formula and unknown shipping keeps fees pending',async()=>{
   const manual=await dispatch('cart',{...fiat,feesSar:0});
@@ -88,4 +87,19 @@ test('research links (Google AI, Facebook, Muse) are attached but never priced',
   const {researchLinks,searchLinks}=require('../server/agents/suppliers');
   assert.ok(!('googleAi' in searchLinks('usa',{partNumber:'X',brand:'Y'})));
   assert.equal(researchLinks({partNumber:'X',brand:''}).facebookMarketplace,'https://www.facebook.com/marketplace/search/?query=X');
+});
+test('customer text needs fitment, a documented shipping source and Fahad approval',async()=>{
+  const evidence={fitmentReference:'VIN checked',shippingSource:'Shop and Ship calculator',approvedBy:'Fahad'};
+  for (const k of Object.keys(evidence)) {
+    const partial={...evidence};delete partial[k];
+    const r=await dispatch('cart',{...fiat,...partial});
+    assert.equal(r.whatsapp,null);assert.equal(r.summary.pending.length,1);
+  }
+  const ok=await dispatch('cart',{...fiat,...evidence});
+  assert.deepEqual(ok.summary.pending,[]);assert.match(ok.whatsapp,/1411\.78/);
+  assert.equal(ok.summary.shippingSource,'Shop and Ship calculator');assert.equal(ok.summary.approvedBy,'Fahad');
+});
+test('a listing not confirmed new and in stock is refused',async()=>{
+  const bare={...fiat.selections[0]};delete bare.isNew;delete bare.inStock;
+  await assert.rejects(dispatch('cart',{...fiat,parts:[fiat.parts[0]],selections:[bare]}),/new and in stock/);
 });

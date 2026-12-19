@@ -30,6 +30,8 @@ function normalize(input, options={}) {
   req.shippingSar = req.shippingSar ?? req.shipping_sar ?? null;
   for (const k of ['shippingSar','feesSar']) if (req[k]!=null) number(req[k],k);
   // Proven QITAA formula: customs on (parts + shipping), VAT on (base + customs).
+  // Evidence the review text depends on: VIN/catalog check, where the shipping figure came from, Fahad's approval.
+  for (const k of ['fitmentReference','shippingSource','approvedBy']) req[k] = String(req[k] ?? '').trim().slice(0,300);
   req.customsRate = number(req.customsRate ?? .05, 'customsRate', 0, 1);
   req.vatRate = number(req.vatRate ?? .15, 'vatRate', 0, 1);
   req.fx = {USD:number(req.fx?.USD ?? 3.75,'USD',.0001,1000),SAR:1,
@@ -63,9 +65,12 @@ function summarize(lines, req) {
   const pending = [];
   if (partsSar==null) pending.push('parts_or_fx');
   if (shippingSar==null) pending.push('shipping');
+  else if (!req.shippingSource) pending.push('shipping_source');
   if (feesSar==null) pending.push('fees_and_taxes');
-  if (!req.fitmentReference?.trim?.()) pending.push('fitment');
-  const summary = {weightKg,partsSar,shippingSar,deliveredSar,feesSar,landedSar,commission,duties,pending};
+  if (!req.fitmentReference) pending.push('fitment');
+  if (!req.approvedBy) pending.push('approval');
+  const {shippingSource,approvedBy} = req;
+  const summary = {weightKg,partsSar,shippingSar,shippingSource,deliveredSar,feesSar,landedSar,commission,duties,approvedBy,pending};
   const pair = sar => ({sar,usd:money(sar/req.fx.USD)});
   const fee = landedSar==null ? null : money(landedSar*commission);
   const cost = landedSar==null ? null : {
