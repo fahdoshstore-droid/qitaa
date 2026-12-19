@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -37,9 +38,12 @@ def test_engine_order_uses_same_prices():
     assert r.status_code == 200
     o = r.json()
     assert o["id"] == "T-1" and o["source"] == "engine" and o["status"] == "draft"
-    assert o["totals"]["landedSar"] == 1176.48 and o["totals"]["sellingSar"] == 1411.78
-    assert o["pending"] == ["shipping_source", "fitment", "approval"] and len(o["selections"]) == 2
+    # No shipping evidence: the shipping figure counts as unknown, so no total is shown.
+    assert o["totals"]["landedSar"] is None and o["totals"]["sellingSar"] is None
+    assert o["pending"] == ["shipping_source", "fees_and_taxes", "fitment", "approval"] and len(o["selections"]) == 2
     assert client.post("/api/orders", json=FIAT).status_code == 409
+    r = client.post("/api/orders", json=READY).json()
+    assert r["totals"]["landedSar"] == 1176.48 and r["totals"]["sellingSar"] == 1411.78
 
 
 def test_cannot_approve_while_shipping_or_fitment_pending():
@@ -138,6 +142,20 @@ def test_only_engine_orders_can_be_approved_here():
     assert client.post("/api/orders", json=[{"id": "T-O", "status": "delivered", "approvedBy": "Fahad",
                                              "approvedTotalSar": 90,
                                              "totals": {"sellingSar": 90, "landedSar": 100}}]).status_code == 409
+
+
+def test_evidence_expiring_after_approval_blocks_sending():
+    # The case found in review: approved with valid shipping evidence, evidence expired before sending.
+    client.post("/api/orders", json=READY)
+    client.patch("/api/orders/T-2", json=APPROVE)
+    data = json.load(open(orders.ORDERS_PATH, encoding="utf-8"))
+    data["T-2"]["inputs"]["shippingEvidence"]["checkedOn"] = "2020-01-01"  # same as 30+ days passing
+    json.dump(data, open(orders.ORDERS_PATH, "w", encoding="utf-8"))
+    r = client.patch("/api/orders/T-2", json={"status": "quoted"})
+    assert r.status_code == 409 and "shipping_source" in r.json()["detail"]
+    o = client.get("/api/orders/T-2").json()
+    assert o["status"] == "draft" and "approvedBy" not in o and o["totals"]["sellingSar"] is None
+    assert o["history"][-1]["status"] == "draft"
 
 
 def test_back_to_draft_needs_fresh_approval():

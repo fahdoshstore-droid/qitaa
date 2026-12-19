@@ -90,7 +90,8 @@ function summarize(lines, req) {
   const partsRaw = totals.includes(null) ? null : totals.reduce((a,b)=>a+b,0);
   const partsSar = partsRaw==null ? null : money(partsRaw);
   const {shippingSar,commission,customsRate,vatRate} = req;
-  const deliveredRaw = partsRaw==null || shippingSar==null ? null : partsRaw+shippingSar;
+  // A shipping figure without valid, unexpired evidence is treated as unknown: no total at all.
+  const deliveredRaw = partsRaw==null || shippingSar==null || !req.shippingEvidence ? null : partsRaw+shippingSar;
   const deliveredSar = deliveredRaw==null ? null : money(deliveredRaw);
   let duties = null, feesRaw = req.feesSar ?? null;
   if (feesRaw != null) duties = {source:'manual'};

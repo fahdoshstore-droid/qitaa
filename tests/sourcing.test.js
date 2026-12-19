@@ -3,8 +3,10 @@ const assert = require('node:assert/strict');
 const dispatch=require('../server/sourcing');
 const {PartsAgent}=require('../server/agents/parts-agent');
 const part={oem:'123AA',brand:'ABC',weightKg:1.2,qty:2};
+const riyadhToday=new Date(Date.now()+3*3600e3).toISOString().slice(0,10);
 const listing={partNumber:'123AA',brand:'ABC',seller:'test',price:15,currency:'GBP',region:'uk',url:'https://www.ebay.co.uk/itm/123',isNew:true,inStock:true};
-const data={parts:[part],region:'uk',commission_rate:0,fx:{GBP:5},selections:[listing]};
+const data={parts:[part],region:'uk',commission_rate:0,fx:{GBP:5},selections:[listing],
+  shippingEvidence:{url:'https://www.ebay.co.uk/itm/123',checkedOn:riyadhToday}};
 test('quantity, weight, zero commission and explicit free shipping',async()=>{
   const r=await dispatch('cart',{...data,shipping_sar:0,feesSar:0});
   assert.equal(r.summary.weightKg,2.4);assert.equal(r.cost.sellingPrice.sar,150);
@@ -59,6 +61,7 @@ test('genuine Mopar dealer listing is accepted for a US draft',async()=>{
   assert.equal(r.items[0].selected.seller,'MoparPartsGiant');assert.equal(r.summary.partsSar,298.43);assert.equal(r.paid,false);
 });
 const fiat={request_id:'T-1',car:'Test car',region:'usa',commission_rate:0.2,shippingSar:400,
+  shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:riyadhToday},
   parts:[{oem:'68211488AA',brand:'Mopar',qty:1},{oem:'68211493AA',brand:'Mopar',qty:1}],
   selections:[{partNumber:'68211488AA',brand:'Mopar',seller:'MoparPartsGiant',price:79.58,currency:'USD',region:'usa',isNew:true,inStock:true,url:'https://www.moparpartsgiant.com/parts/mopar-front-disc-brake~68211488aa.html'},
     {partNumber:'68211493AA',brand:'Mopar',seller:'MoparPartsGiant',price:73.57,currency:'USD',region:'usa',isNew:true,inStock:true,url:'https://www.moparpartsgiant.com/parts/mopar-rear-disc-brake~68211493aa.html'}]};
@@ -66,7 +69,7 @@ test('customs 5% and VAT 15% are computed when fees are not entered',async()=>{
   const r=await dispatch('cart',fiat);
   assert.equal(r.summary.duties.source,'formula');assert.equal(r.summary.duties.customsSar,48.72);
   assert.equal(r.summary.duties.vatSar,153.45);assert.equal(r.summary.landedSar,1176.48);
-  assert.equal(r.cost.sellingPrice.sar,1411.78);assert.deepEqual(r.summary.pending,['shipping_source','fitment','approval']);
+  assert.equal(r.cost.sellingPrice.sar,1411.78);assert.deepEqual(r.summary.pending,['fitment','approval']);
   assert.equal(r.whatsapp,null);
 });
 test('entered fees override the formula and unknown shipping keeps fees pending',async()=>{
@@ -93,10 +96,10 @@ const evidence={fitment:{vin:'1HGCM82633A004352'},
   shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:today},
   approval:{by:'Fahad',totalSar:1411.78}};
 test('customer text needs VIN, a dated shipping source and approval of the same total',async()=>{
-  for (const k of Object.keys(evidence)) {
-    const partial={...evidence};delete partial[k];
-    const r=await dispatch('cart',{...fiat,...partial});
-    assert.equal(r.whatsapp,null);assert.equal(r.summary.pending.length,1);
+  for (const [k,flag] of [['fitment','fitment'],['shippingEvidence','shipping_source'],['approval','approval']]) {
+    const r=await dispatch('cart',{...fiat,...evidence,[k]:null});
+    assert.equal(r.whatsapp,null);assert.ok(r.summary.pending.includes(flag));
+    if (k==='shippingEvidence') assert.equal(r.cost,null); // no verified shipping, no total shown
   }
   const ok=await dispatch('cart',{...fiat,...evidence});
   assert.deepEqual(ok.summary.pending,[]);assert.match(ok.whatsapp,/1411\.78/);assert.equal(ok.summary.approvedTotal,true);
@@ -151,4 +154,8 @@ test('shipping check date: Riyadh today back to 30 days, never a future day',()=
 test('an invalid shipping date is reported as missing evidence, not an error',async()=>{
   const r=await dispatch('cart',{...fiat,...evidence,shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:'2026-13-01'}});
   assert.ok(r.summary.pending.includes('shipping_source'));assert.equal(r.whatsapp,null);
+});
+test('expired shipping evidence hides the selling total',async()=>{
+  const r=await dispatch('cart',{...fiat,shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:'2020-01-01'}});
+  assert.equal(r.cost,null);assert.equal(r.summary.landedSar,null);assert.ok(r.summary.pending.includes('shipping_source'));
 });

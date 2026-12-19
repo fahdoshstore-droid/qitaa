@@ -259,6 +259,20 @@ def update_order(order_id: str, payload: dict):
                     total = payload.get("approvedTotalSar")
                     approval = {"by": approved_by, "totalSar": total} if approved_by and isinstance(total, (int, float)) and not isinstance(total, bool) else None
                     _compute(order, approval)  # fresh inputs, rates and evidence, checked by the engine
+                if engine and order["status"] == "approved" and status == "quoted":
+                    # Re-check everything at the moment the quote is recorded as sent.
+                    _compute(order, {"by": order.get("approvedBy", ""), "totalSar": order.get("approvedTotalSar")})
+                    if order["pending"]:
+                        missing = ", ".join(order["pending"])
+                        order.pop("approvedBy", None)
+                        order.pop("approvedTotalSar", None)
+                        order["status"] = "draft"
+                        order["history"].append({"status": "draft", "at": _now(),
+                                                 "note": "رجع للمسودة تلقائياً قبل الإرسال: " + missing})
+                        order["updated_at"] = _now()
+                        _save(orders)
+                        raise HTTPException(409, "Evidence no longer valid (" + missing +
+                                            "); order moved back to draft and needs new evidence and approval")
                 _gate(order, status, approved_by, order["status"], payload.get("approvedTotalSar"))
                 if leaving_draft:
                     order["approvedBy"] = approved_by
