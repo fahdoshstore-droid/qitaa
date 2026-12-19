@@ -1,0 +1,42 @@
+<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سجل الطلبات | QITAA</title>
+<style>
+body{background:#101720;color:#eff4f6;font:15px/1.7 Tahoma,Arial;margin:24px auto;max-width:1000px;padding:0 16px}
+a{color:#7ddbb8}section{padding:16px;background:#182535;border-radius:14px;margin:16px 0;overflow-x:auto}
+table{border-collapse:collapse;width:100%}th,td{padding:6px 8px;border-bottom:1px solid #2b3d52;text-align:right;white-space:nowrap}
+th{color:#adc1d7;font-weight:normal}select{font:inherit;background:#101720;color:white;border:1px solid #40556c;border-radius:6px}
+small{color:#adc1d7}.num{direction:ltr;text-align:left}#sum span{margin-left:18px}
+</style>
+<a href="/source">طلب توريد جديد</a> · <a href="/">الكتالوج</a><h1>QITAA · سجل الطلبات</h1>
+<div id="keybox" hidden style="margin:12px 0">الخدمة محمية بمفتاح. <input id="apikey" type="password" placeholder="مفتاح الخدمة"> <button id="savekey">حفظ</button></div>
+<section id="sum"></section>
+<section><table><thead><tr><th>الطلب</th><th>السيارة</th><th>الحالة</th><th>التكلفة الواصلة</th><th>سعر البيع</th><th>المحصّل</th><th>الناقص</th><th>آخر تحديث</th></tr></thead><tbody id="rows"></tbody></table>
+<small>تغيير الحالة يُحفظ مباشرة ويُسجَّل في تاريخ الطلب. الحالة تتقدم خطوة واحدة فقط، ولا تتقدم إذا فيه نقص، والخروج من المسودة يحتاج اعتماد فهد لنفس سعر البيع. المبالغ بالريال.</small> <small id="note"></small></section>
+<script>
+const apiKey=()=>{try{return localStorage.getItem('qitaa_api_key')||''}catch(e){return ''}};
+const H=(h={})=>apiKey()?{...h,'x-api-key':apiKey()}:h;
+function needKey(res){if(res.status!==401)return false;document.getElementById('keybox').hidden=false;return true}
+document.getElementById('savekey').onclick=()=>{try{localStorage.setItem('qitaa_api_key',document.getElementById('apikey').value.trim())}catch(e){}location.reload()};
+
+const names={draft:'مسودة',approved:'معتمد',quoted:'أُرسل للعميل',invoiced:'مفوتر',paid:'مدفوع',purchased:'مشترى',shipped:'مشحون',delivered:'مسلّم',cancelled:'ملغي'};
+const pend={parts_or_fx:'سعر القطع',shipping:'الشحن',shipping_source:'مصدر الشحن',fees_and_taxes:'الرسوم',rates:'نسب غير معتمدة',fitment:'رقم الشاصي',approval:'اعتماد فهد'};
+const cell=(v,cls)=>{const td=document.createElement('td');td.textContent=v??'—';if(cls)td.className=cls;return td};
+const sar=v=>v==null?null:Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const note=document.getElementById('note');
+async function load(){
+  const res0=await fetch('/api/orders',{headers:H()});if(needKey(res0))return;const r=await res0.json();
+  const sum=document.getElementById('sum');sum.replaceChildren();
+  for(const t of ['عدد الطلبات '+r.count,'المحصّل '+sar(r.collectedSar)+' ريال',...Object.entries(r.byStatus).filter(([,n])=>n).map(([s,n])=>names[s]+' '+n)]){
+    const s=document.createElement('span');s.textContent=t;sum.append(s)}
+  const body=document.getElementById('rows');body.replaceChildren();
+  for(const o of r.orders){
+    const tr=document.createElement('tr'),sel=document.createElement('select'),st=document.createElement('td');
+    for(const s of [o.status,...(o.next||[])])sel.append(new Option(names[s],s,false,s===o.status));
+    sel.onchange=async()=>{const body={status:sel.value};if(sel.value==='approved'){body.approvedBy='Fahad';body.approvedTotalSar=o.totals.sellingSar}const res=await fetch('/api/orders/'+encodeURIComponent(o.id),{method:'PATCH',headers:H({'Content-Type':'application/json'}),body:JSON.stringify(body)});needKey(res);if(!res.ok){let d='تعذر الحفظ';try{d=(await res.json()).detail||d}catch(e){}sel.title=d;sel.style.borderColor='#ff7b7b';note.textContent=d;return}load()};
+    st.append(sel);
+    tr.append(cell(o.id),cell(o.car),st,cell(sar(o.totals.landedSar),'num'),cell(sar(o.totals.sellingSar),'num'),cell(sar(o.totals.collectedSar),'num'),
+      cell((o.pending||[]).map(p=>pend[p]||p).join('، ')||'—'),cell(o.updated_at.slice(0,10)));
+    body.append(tr)
+  }
+}
+load();
+</script></html>

@@ -1,120 +1,45 @@
-/**
- * API Routes for QITAA Parts Sourcing
- */
 const express = require('express');
 const router = express.Router();
-const agents = require('../agents');
+const dispatch = require('../sourcing');
+const { requireApiKey, rateLimit } = require('../security');
 
-// ── Parts Sourcing (USA Agent) ────────────────────────────────
+router.use(rateLimit);
 
-/**
- * POST /api/parts/source
- * Body: {
- *   parts: [{ partNumber, name, qty, weightKg }],
- *   car: "2007 Hummer H3 3.7L L5",
- *   region: "usa",        // usa | uk | asia | all
- *   commission: 0.20       // optional, default 20%
- * }
- */
-router.post('/parts/source', async (req, res) => {
-  try {
-    const { parts, car, region, commission } = req.body;
-
-    if (!parts || !Array.isArray(parts) || parts.length === 0) {
-      return res.status(400).json({
-        error: 'parts array required. Each: { partNumber, name?, qty?, weightKg? }',
-      });
+function endpoint(action, input = req => req.body) {
+  return async (req, res) => {
+    try {
+      res.json(await dispatch(action, input(req)));
+    } catch (e) {
+      if (e.status === 400) return res.status(400).json({error:e.message});
+      res.status(500).json({error:'Sourcing failed'});
     }
-
-    const result = await agents.parts.execute(
-      { parts, car, region, commission },
-      { car, region, commission }
-    );
-
-    res.json(result);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * GET /api/parts/search/:partNumber
- * Quick search for a single part across US stores.
- */
-router.get('/parts/search/:partNumber', async (req, res) => {
-  try {
-    const result = await agents.parts.searchPart(req.params.partNumber, req.query.region || 'usa');
-    res.json(result);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * POST /api/parts/add-to-cart
- * Add parts to RockAuto cart using Puppeteer browser automation.
- * Body: {
- *   parts: [{ partNumber, name, qty }],
- *   headless: true,    // false = open visible browser for review & payment
- *   preferOEM: true     // prefer OEM/branded parts over cheapest
- * }
- */
-router.post('/parts/add-to-cart', async (req, res) => {
-  try {
-    const { parts, headless, preferOEM } = req.body;
-
-    if (!parts || !Array.isArray(parts) || parts.length === 0) {
-      return res.status(400).json({
-        error: 'parts array required. Each: { partNumber, name?, qty? }',
-      });
-    }
-
-    const result = await agents.usa.addToCart(parts, {
-      headless: headless !== false,
-      preferOEM: preferOEM !== false,
-    });
-
-    res.json(result);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * GET /api/agents
- * List all agents and their status.
- */
-router.get('/agents', (req, res) => {
-  const status = {};
-  for (const [key, agent] of Object.entries(agents)) {
-    status[key] = {
-      id: agent.id,
-      name: agent.name,
-      icon: agent.icon,
-      description: agent.description,
-      status: agent.status,
-    };
-  }
-  res.json(status);
-});
+  };
+}
+router.post('/parts/source', requireApiKey, endpoint('source'));
+router.get('/parts/search/:partNumber', requireApiKey, endpoint('search', req => ({
+  partNumber:req.params.partNumber, region:req.query.region, brand:req.query.brand,
+})));
+router.post('/parts/add-to-cart', requireApiKey, endpoint('cart'));
+router.get('/agents', endpoint('agents'));
 
 // ── Stats (for Theeb Capital dashboard) ─────────────────────────
 /**
  * GET /api/stats
  * Returns aggregate QITAA stats (no customer data, just numbers).
- * Used by Theeb Capital portfolio dashboard — read-only, no auth.
+ * Used by Theeb Capital portfolio dashboard — read-only, protected by the optional API key.
  */
-router.get('/stats', async (req, res) => {
+router.get('/stats', requireApiKey, async (req, res) => {
   try {
-    const supabaseUrl = process.env.QITAA_SUPABASE_URL || 'https://ujjmhqpyehymaavkawiv.supabase.co';
+    const supabaseUrl = String(process.env.QITAA_SUPABASE_URL || '').replace(/\/$/, '');
     const supabaseKey = process.env.QITAA_SUPABASE_ANON_KEY || process.env.QITAA_SUPABASE_KEY;
-    if (!supabaseKey) {
+    if (!supabaseUrl || !supabaseKey) {
       return res.json({
         total_orders: 0,
         total_usd: 0,
         total_sar: 0,
+        total_customers: 0,
         by_status: {},
-        note: 'Supabase key not configured',
+        note: 'Supabase URL/key not configured',
       });
     }
 

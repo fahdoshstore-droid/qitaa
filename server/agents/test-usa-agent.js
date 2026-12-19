@@ -40,20 +40,8 @@ async function test() {
 
   console.log('\n💰 LANDED COST:');
   console.log('─────────────────────────────');
-  const c = result.cost;
-  console.log(`Parts:      $${c.parts.usd.toFixed(2)} / ${Math.round(c.parts.sar)} SAR`);
-  console.log(`Shipping:    $${c.shipping.usd.toFixed(2)} / ${Math.round(c.shipping.sar)} SAR (${c.weight.totalKg.toFixed(1)} kg)`);
-  console.log(`Customs (5%): $${c.customs.dutyUsd.toFixed(2)} / ${Math.round(c.customs.dutySar)} SAR`);
-  console.log(`VAT (15%):   $${c.customs.vatUsd.toFixed(2)} / ${Math.round(c.customs.vatSar)} SAR`);
-  console.log(`Landed:      $${c.landedCost.usd.toFixed(2)} / ${Math.round(c.landedCost.sar)} SAR`);
-  console.log(`Commission:  $${c.commission.usd.toFixed(2)} / ${Math.round(c.commission.sar)} SAR (${c.commission.rate})`);
-  console.log(`SELLING:     $${c.sellingPrice.usd.toFixed(2)} / ${Math.round(c.sellingPrice.sar)} SAR`);
-
-  console.log('\n📱 WHATSAPP MESSAGE:');
-  console.log('─────────────────────────────');
-  console.log(result.whatsapp);
-
-  console.log('\n✅ Test complete.');
+  console.log(result.summary, result.cost || 'Awaiting confirmed costs');
+  console.log(result.whatsapp || 'No outgoing quote');
 }
 
 test().catch(err => {
