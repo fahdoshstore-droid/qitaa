@@ -1,7 +1,7 @@
 'use strict';
 
 const BaseAgent = require('./base-agent');
-const {markets, search, searchLinks} = require('./suppliers');
+const {markets, search, searchLinks, researchLinks} = require('./suppliers');
 const {draft} = require('./cart');
 const {check, normalize, summarize, money} = require('./quote');
 
@@ -77,7 +77,8 @@ class PartsAgent extends BaseAgent {
         parts.push({...p,stores,offers,allResults:offers.length,selected,
           bestPrice:selected?.price??null,bestCurrency:selected?.currency??null,
           bestSar:selected?money(sar(selected)):null,bestStore:selected?.store??null,bestUrl:selected?.url??null,
-          missingFx:[...new Set(offers.filter(o=>!req.fx[o.currency]).map(o=>o.currency))]});
+          missingFx:[...new Set(offers.filter(o=>!req.fx[o.currency]).map(o=>o.currency))],
+          research:researchLinks(p,req.car)});
       }
       const regions={};
       for(const id of ids) {
@@ -104,6 +105,7 @@ class PartsAgent extends BaseAgent {
     const cart=draft(req,region);
     for(const p of cart.items) {
       if (!p.selected) p.search=Object.fromEntries(expand(region).map(id=>[id,searchLinks(id,p)]));
+      p.research=researchLinks(p,req.car);
     }
     return cart;
   }

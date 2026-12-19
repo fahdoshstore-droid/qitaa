@@ -105,6 +105,18 @@ async function browse(part,region,read,token) {
   return {rows, partial:details.some(r=>r.status==='rejected')};
 }
 
+// Assistant research sources (Google AI Mode, Meta Muse on Facebook). Leads only:
+// never fetched by the engine, never priced, never auto-selected.
+function researchLinks(part, car='') {
+  const e=encodeURIComponent, item=[part.brand,part.partNumber].filter(Boolean).join(' ').trim();
+  const q=[car,item].filter(Boolean).join(' ').trim();
+  return {
+    googleAi:'https://www.google.com/search?udm=50&q='+e(q+' OEM part number price'),
+    facebookMarketplace:'https://www.facebook.com/marketplace/search/?query='+e(item),
+    musePrompt:'ابحث في فيسبوك (Marketplace والمجموعات) عن '+item+' أصلي جديد'+(car?' لسيارة '+car:'')+
+      ' في المنطقة الشرقية والسعودية. أعطني رابط كل إعلان والسعر والمدينة وتاريخ النشر. لا تتواصل مع أي بائع ولا تشتري شيئًا.',
+  };
+}
 async function lookup(part,region,store,url,{read=get,token=process.env.EBAY_ACCESS_TOKEN}={}) {
   const api=store==='ebay' && !!token;
   const base={region,store,url,found:false,results:[],method:api?'browse':'web'};
@@ -123,4 +135,4 @@ async function search(part,region,opts) {
   const found=await Promise.all(entries.map(([k,url])=>lookup(part,region,k,url,opts)));
   return Object.fromEntries(found.map(r=>[r.store,r]));
 }
-module.exports={markets,searchLinks,search,lookup,eligible,structured};
+module.exports={markets,searchLinks,researchLinks,search,lookup,eligible,structured};

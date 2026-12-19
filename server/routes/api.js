@@ -1,6 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const dispatch = require('../sourcing');
+const { requireApiKey, rateLimit } = require('../security');
+
+router.use(rateLimit);
 
 function endpoint(action, input = req => req.body) {
   return async (req, res) => {
@@ -12,30 +15,31 @@ function endpoint(action, input = req => req.body) {
     }
   };
 }
-router.post('/parts/source', endpoint('source'));
-router.get('/parts/search/:partNumber', endpoint('search', req => ({
+router.post('/parts/source', requireApiKey, endpoint('source'));
+router.get('/parts/search/:partNumber', requireApiKey, endpoint('search', req => ({
   partNumber:req.params.partNumber, region:req.query.region, brand:req.query.brand,
 })));
-router.post('/parts/add-to-cart', endpoint('cart'));
+router.post('/parts/add-to-cart', requireApiKey, endpoint('cart'));
 router.get('/agents', endpoint('agents'));
 
 // ── Stats (for Theeb Capital dashboard) ─────────────────────────
 /**
  * GET /api/stats
  * Returns aggregate QITAA stats (no customer data, just numbers).
- * Used by Theeb Capital portfolio dashboard — read-only, no auth.
+ * Used by Theeb Capital portfolio dashboard — read-only, protected by the optional API key.
  */
-router.get('/stats', async (req, res) => {
+router.get('/stats', requireApiKey, async (req, res) => {
   try {
-    const supabaseUrl = process.env.QITAA_SUPABASE_URL || 'https://ujjmhqpyehymaavkawiv.supabase.co';
+    const supabaseUrl = String(process.env.QITAA_SUPABASE_URL || '').replace(/\/$/, '');
     const supabaseKey = process.env.QITAA_SUPABASE_ANON_KEY || process.env.QITAA_SUPABASE_KEY;
-    if (!supabaseKey) {
+    if (!supabaseUrl || !supabaseKey) {
       return res.json({
         total_orders: 0,
         total_usd: 0,
         total_sar: 0,
+        total_customers: 0,
         by_status: {},
-        note: 'Supabase key not configured',
+        note: 'Supabase URL/key not configured',
       });
     }
 

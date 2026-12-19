@@ -12,12 +12,10 @@ const cors = require('cors');
 
 const app = express();
 
-app.use(cors({
-  origin: process.env.CORS_ORIGINS
-    ? process.env.CORS_ORIGINS.split(',').map(s => s.trim())
-    : true, // allow all in dev
-}));
-app.use(express.json());
+const { corsOrigins } = require('./security');
+
+app.use(cors({ origin: corsOrigins() })); // closed by default; set CORS_ORIGINS for browsers
+app.use(express.json({ limit: '100kb' }));
 
 // ── Parts Sourcing API ─────────────────────────────────────────
 const apiRoutes = require('./routes/api');

@@ -58,3 +58,34 @@ test('genuine Mopar dealer listing is accepted for a US draft',async()=>{
   const r=await dispatch('cart',{parts:[{oem:'68211488AA',brand:'Mopar',qty:1}],region:'usa',selections:[sel]});
   assert.equal(r.items[0].selected.seller,'MoparPartsGiant');assert.equal(r.summary.partsSar,298.43);assert.equal(r.paid,false);
 });
+const fiat={request_id:'T-1',car:'Test car',region:'usa',commission_rate:0.2,shippingSar:400,
+  parts:[{oem:'68211488AA',brand:'Mopar',qty:1},{oem:'68211493AA',brand:'Mopar',qty:1}],
+  selections:[{partNumber:'68211488AA',brand:'Mopar',seller:'MoparPartsGiant',price:79.58,currency:'USD',region:'usa',url:'https://www.moparpartsgiant.com/parts/mopar-front-disc-brake~68211488aa.html'},
+    {partNumber:'68211493AA',brand:'Mopar',seller:'MoparPartsGiant',price:73.57,currency:'USD',region:'usa',url:'https://www.moparpartsgiant.com/parts/mopar-rear-disc-brake~68211493aa.html'}]};
+test('customs 5% and VAT 15% are computed when fees are not entered',async()=>{
+  const r=await dispatch('cart',fiat);
+  assert.equal(r.summary.duties.source,'formula');assert.equal(r.summary.duties.customsSar,48.72);
+  assert.equal(r.summary.duties.vatSar,153.45);assert.equal(r.summary.landedSar,1176.48);
+  assert.equal(r.cost.sellingPrice.sar,1411.78);assert.deepEqual(r.summary.pending,['fitment']);
+  const ok=await dispatch('cart',{...fiat,fitmentReference:'VIN checked'});
+  assert.match(ok.whatsapp,/1411\.78/);
+});
+test('entered fees override the formula and unknown shipping keeps fees pending',async()=>{
+  const manual=await dispatch('cart',{...fiat,feesSar:0});
+  assert.equal(manual.summary.duties.source,'manual');assert.equal(manual.summary.landedSar,974.31);
+  const noShip=await dispatch('cart',{...fiat,shippingSar:null});
+  assert.equal(noShip.summary.feesSar,null);assert.equal(noShip.cost,null);
+  assert.ok(noShip.summary.pending.includes('shipping') && noShip.summary.pending.includes('fees_and_taxes'));
+  await assert.rejects(dispatch('cart',{...fiat,vatRate:2}));
+});
+test('research links (Google AI, Facebook, Muse) are attached but never priced',async()=>{
+  const r=await dispatch('cart',fiat);
+  const x=r.items[0].research;
+  assert.match(x.googleAi,/^https:\/\/www\.google\.com\/search\?udm=50&q=.*68211488AA/);
+  assert.match(x.facebookMarketplace,/^https:\/\/www\.facebook\.com\/marketplace\/search\/\?query=Mopar%2068211488AA$/);
+  assert.match(x.musePrompt,/68211488AA/);assert.match(x.musePrompt,/لا تتواصل/);
+  assert.equal(r.items[0].selected.seller,'MoparPartsGiant');
+  const {researchLinks,searchLinks}=require('../server/agents/suppliers');
+  assert.ok(!('googleAi' in searchLinks('usa',{partNumber:'X',brand:'Y'})));
+  assert.equal(researchLinks({partNumber:'X',brand:''}).facebookMarketplace,'https://www.facebook.com/marketplace/search/?query=X');
+});

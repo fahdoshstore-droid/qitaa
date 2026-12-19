@@ -3,9 +3,11 @@ import json
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
-router = APIRouter(prefix="/api")
+from .security import require_api_key
+
+router = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
 ROOT = Path(__file__).resolve().parent.parent
 
 

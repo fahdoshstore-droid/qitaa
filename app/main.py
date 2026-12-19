@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import os
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import bot, sourcing
+from . import bot, orders, sourcing
+from .security import BodyLimit, rate_limit
 from .search import search as run_search
 
 app = FastAPI(title="QITAA Parts — Unified")
+app.add_middleware(BodyLimit)
 app.include_router(sourcing.router)
+app.include_router(orders.router)
 WEB = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web")
 
 
@@ -26,12 +29,12 @@ def health():
     return {"status": "ok", "service": "qitaa-unified", "sessions": bot.session_count()}
 
 
-@app.post("/api/parts/search")
+@app.post("/api/parts/search", dependencies=[Depends(rate_limit)])
 def search(req: SearchRequest):
     return run_search(req.query, req.brand, req.condition, req.origin)
 
 
-@app.post("/webhook")
+@app.post("/webhook", dependencies=[Depends(rate_limit)])
 def webhook(payload: dict):
     sender, message = payload.get("from"), payload.get("message")
     if not sender or not message:
@@ -52,3 +55,8 @@ def pitch():
 @app.get("/source")
 def regional_search():
     return FileResponse(os.path.join(WEB, "source.html"))
+
+
+@app.get("/orders")
+def orders_page():
+    return FileResponse(os.path.join(WEB, "orders.html"))

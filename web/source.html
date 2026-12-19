@@ -17,16 +17,22 @@ button{background:#7ddbb8;color:#102431;cursor:pointer;font-weight:bold}label{di
 <label>ريال لكل جنيه<input type="number" id="GBP"></label>
 <label>ريال لكل يوان<input type="number" id="CNY"></label>
 <label>إجمالي الشحن بالريال<input type="number" id="ship"></label>
-<label>الضرائب والرسوم بالريال<input type="number" id="tax"></label>
-<label>العمولة ٪<input type="number" id="fee" value="0"></label>
-<small>اجمع الشحن الداخلي وتكلفة كل طرد من <a target="_blank" rel="noopener" href="https://www.shopandship.com/ar/ratecalculator">Shop &amp; Ship</a>. اترك أي مبلغ مجهول فارغًا.</small>
-<button id="calc">احتساب السلة المحلية</button> <a id="save" hidden download="QITAA-draft.json">حفظ المسودة</a>
+<label>الجمارك والضريبة بالريال<input type="number" id="tax" placeholder="تلقائي"></label>
+<label>العمولة ٪<input type="number" id="fee" value="20"></label>
+<small>اجمع الشحن الداخلي وتكلفة كل طرد من <a target="_blank" rel="noopener" href="https://www.shopandship.com/ar/ratecalculator">Shop &amp; Ship</a>. اترك أي مبلغ مجهول فارغًا. إذا تركت الجمارك والضريبة فارغة تُحسب تلقائيًا: جمارك 5% من القطع والشحن، وضريبة 15% بعد الجمارك.</small>
+<button id="calc">احتساب السلة المحلية</button> <a id="save" hidden download="QITAA-draft.json">حفظ المسودة</a> <button id="keep" hidden>حفظ في سجل الطلبات</button> <a href="/orders">السجل</a>
 <output id="total"></output></section>
+<div id="keybox" hidden style="margin:12px 0">الخدمة محمية بمفتاح. <input id="apikey" type="password" placeholder="مفتاح الخدمة"> <button id="savekey">حفظ</button></div>
 <script>
+const apiKey=()=>{try{return localStorage.getItem('qitaa_api_key')||''}catch(e){return ''}};
+const H=(h={})=>apiKey()?{...h,'x-api-key':apiKey()}:h;
+function needKey(res){if(res.status!==401)return false;document.getElementById('keybox').hidden=false;return true}
+document.getElementById('savekey').onclick=()=>{try{localStorage.setItem('qitaa_api_key',document.getElementById('apikey').value.trim())}catch(e){}location.reload()};
+
 const $=id=>document.getElementById(id), make=(tag,value='')=>{const e=document.createElement(tag);e.textContent=value;return e};
-let selected=[],ref=null,version=0;
+let selected=[],ref=null,version=0,lastDraft=null;
 function reset(full=true){
-  version++;$('total').textContent='';$('save').hidden=true;
+  version++;$('total').textContent='';$('save').hidden=true;$('keep').hidden=true;
   if(full){selected=[];$('offers').replaceChildren();$('msg').textContent=''}
 }
 function row(p={}){
@@ -44,7 +50,7 @@ function request(){
   return {parts,request_id:ref,region:$('region').value,car:$('car').value,fx:{USD:num('USD'),GBP:num('GBP'),CNY:num('CNY')},commission:num('fee')/100,shippingSar:num('ship'),feesSar:num('tax')};
 }
 async function post(path,data){
-  const res=await fetch('/api/parts/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const res=await fetch('/api/parts/'+path,{method:'POST',headers:H({'Content-Type':'application/json'}),body:JSON.stringify(data)});needKey(res);
   const r=await res.json();if(!res.ok)throw Error(r.detail||r.error);return r
 }
 function link(url,name){const a=make('a',name);a.href=url;a.target='_blank';a.rel='noopener';return a}
@@ -54,6 +60,13 @@ function show(p,i,groups,offers){
     const line=make('div',country+' · ');
     for(const s of Object.values(stores))line.append(link(s.url,s.store+' ('+s.status+')'),'  ');
     box.append(line)
+  }
+  if(p.research){
+    const r=make('div','بحث مساعد (للاستدلال فقط، لا يُسعَّر منه) · ');
+    r.append(link(p.research.googleAi,'Google AI'),'  ',link(p.research.facebookMarketplace,'Facebook Marketplace'),'  ');
+    const b=make('button','نسخ أمر Muse');b.type='button';
+    b.onclick=async()=>{try{await navigator.clipboard.writeText(p.research.musePrompt);b.textContent='تم النسخ'}catch(e){b.title=p.research.musePrompt;b.textContent='انسخه يدويًا من التلميح'}};
+    r.append(b);box.append(r)
   }
   if(offers.length){
     const sel=make('select'),view=make('span');sel.append(new Option('اختر عرضًا',''));
@@ -75,9 +88,9 @@ $('calc').onclick=async()=>{
   try{const data={...request(),selections:selected.filter(Boolean)};
     const r=await post('add-to-cart',data);if(v!==version)return;
     const s=r.summary,amount=x=>x==null?'معلّق':x.toFixed(2)+' ريال';
-    $('total').textContent=[...r.parcels.map(p=>p.seller+' · '+(p.goodsKg??'؟')+' كجم'),'القطع '+amount(s.partsSar),'مع الشحن '+amount(s.deliveredSar),'بعد الرسوم والعمولة '+amount(r.cost?.sellingPrice.sar),'مسودة محلية فقط. لم يتم الشراء.'].join('\n');
+    $('total').textContent=[...r.parcels.map(p=>p.seller+' · '+(p.goodsKg??'؟')+' كجم'),'القطع '+amount(s.partsSar),'مع الشحن '+amount(s.deliveredSar),...(s.duties?.source==='formula'?['الجمارك '+amount(s.duties.customsSar),'الضريبة '+amount(s.duties.vatSar)]:['الرسوم '+amount(s.feesSar)]),'التكلفة الواصلة '+amount(s.landedSar),'سعر البيع '+amount(r.cost?.sellingPrice.sar),'مسودة محلية فقط. لم يتم الشراء.'].join('\n');
     if($('save').href)URL.revokeObjectURL($('save').href);
-    $('save').href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));$('save').hidden=false
+    $('save').href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));$('save').hidden=false;$('keep').hidden=false;lastDraft=data
   }catch(e){if(v===version)$('total').textContent=e.message}
 };
 $('load').onchange=async()=>{
@@ -90,6 +103,11 @@ $('load').onchange=async()=>{
     r.items.forEach((p,i)=>{row(p);if(p.selected){selected[i]={...p.selected,partNumber:p.partNumber};show(p,i,{},[selected[i]])}});
     $('calc').click()
   }catch{$('msg').textContent='تعذر استيراد الطلب'}
+};
+$('keep').onclick=async()=>{
+  try{const res=await fetch('/api/orders',{method:'POST',headers:H({'Content-Type':'application/json'}),body:JSON.stringify({...lastDraft,status:'draft'})});needKey(res);
+    const r=await res.json();if(!res.ok)throw Error(r.detail);$('keep').hidden=true;$('total').textContent+='\nحُفظ في السجل برقم '+r.id
+  }catch(e){$('total').textContent+='\n'+(e.message||'تعذر الحفظ')}
 };
 $('entry').oninput=()=>reset();$('fees').oninput=()=>reset(false);$('plus').onclick=()=>{reset();row()};row()
 </script></html>
