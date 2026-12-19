@@ -44,7 +44,7 @@ FastAPI keeps the dialect catalog, webhook and JSONL leads. An OEM list separate
 - `GET /api/orders` يعرض الطلبات مع المحصّل وعدد كل حالة. `GET /api/orders/{id}` لطلب واحد.
 - `PATCH /api/orders/{id}` يغيّر الحالة أو المبالغ، وكل تغيير حالة يُسجَّل في `history`.
 - الحالات بالترتيب: draft، approved، quoted، invoiced، paid، purchased، shipped، delivered، cancelled.
-- الحالة تتقدم خطوة واحدة فقط (الحقل `next` في `GET /api/orders` يبيّن المسموح). لا تتقدم وفي `pending` شيء، والخروج من draft يحتاج `approvedBy` و`approvedTotalSar` مساوياً لسعر البيع. بعد الاعتماد تُقفل المبالغ إلا `collectedSar`.
+- الحالة تتقدم خطوة واحدة فقط (الحقل `next` في `GET /api/orders` يبيّن المسموح). لا تتقدم وفي `pending` شيء، والخروج من draft يحتاج `approvedBy` و`approvedTotalSar` مساوياً لسعر البيع، وسعر بيع لا يقل عن التكلفة الواصلة. بعد الاعتماد تُقفل المبالغ إلا `collectedSar`.
 - صفحة [/orders](http://127.0.0.1:3456/orders) تعرض السجل وتغيّر الحالة.
 
 ## الحماية

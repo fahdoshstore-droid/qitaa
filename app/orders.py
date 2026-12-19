@@ -107,8 +107,15 @@ def _gate(order: dict, status: str, approved_by: str = "", current: str | None =
     if current in (None, "draft", "cancelled"):
         if approved_by.lower() not in _approvers():
             raise HTTPException(409, "Fahad's approval (approvedBy) is required before " + status)
-        selling = (order.get("totals") or {}).get("sellingSar")
-        if selling is not None and (not isinstance(approved_total, (int, float)) or abs(approved_total - selling) >= 0.005):
+        totals = order.get("totals") or {}
+        selling, landed = totals.get("sellingSar"), totals.get("landedSar")
+        if selling is None or selling <= 0:
+            raise HTTPException(409, "A selling price is required before approval")
+        if landed is None:
+            raise HTTPException(409, "The landed cost is required before approval")
+        if selling < landed:
+            raise HTTPException(409, "Selling price " + str(selling) + " is below the landed cost " + str(landed))
+        if isinstance(approved_total, bool) or not isinstance(approved_total, (int, float)) or abs(approved_total - selling) >= 0.005:
             raise HTTPException(409, "approvedTotalSar must equal the selling price " + str(selling))
 
 

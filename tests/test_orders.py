@@ -103,6 +103,29 @@ def test_reprice_only_through_draft_and_new_approval():
     assert r.status_code == 409  # price edits are checked before the status change
 
 
+def test_approval_needs_a_selling_price_not_below_landed_cost():
+    client.post("/api/orders", json=READY)
+    # The case found in review: re-priced below landed cost in draft, then approved and sent.
+    assert client.patch("/api/orders/T-2", json={"sellingSar": 1000}).status_code == 200
+    r = client.patch("/api/orders/T-2", json={**APPROVE, "approvedTotalSar": 1000})
+    assert r.status_code == 409 and "below the landed cost" in r.json()["detail"]
+    assert client.get("/api/orders/T-2").json()["status"] == "draft"
+    # A manual order without a selling price, or without a landed cost, cannot be approved.
+    client.post("/api/orders", json={"id": "T-M", "car": "Test car M", "status": "draft"})
+    r = client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad", "approvedTotalSar": 0})
+    assert r.status_code == 409 and "selling price is required" in r.json()["detail"]
+    client.patch("/api/orders/T-M", json={"sellingSar": 500})
+    r = client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad", "approvedTotalSar": 500})
+    assert r.status_code == 409 and "landed cost is required" in r.json()["detail"]
+    client.patch("/api/orders/T-M", json={"landedSar": 400})
+    assert client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad",
+                                                  "approvedTotalSar": True}).status_code == 409
+    assert client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad",
+                                                  "approvedTotalSar": 500}).status_code == 200
+    assert client.post("/api/orders", json=[{"id": "T-N", "status": "delivered", "approvedBy": "Fahad",
+                                             "approvedTotalSar": 100, "totals": {"sellingSar": 100}}]).status_code == 409
+
+
 def test_back_to_draft_needs_fresh_approval():
     client.post("/api/orders", json=READY)
     client.patch("/api/orders/T-2", json=APPROVE)

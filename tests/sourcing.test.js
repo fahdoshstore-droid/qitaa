@@ -146,4 +146,9 @@ test('shipping check date: Riyadh today back to 30 days, never a future day',()=
   assert.equal(riyadhDay(now),'2026-12-20');
   assert.equal(ok('2026-12-20'),true);assert.equal(ok('2026-12-21'),false);
   assert.equal(ok('2026-11-20'),true);assert.equal(ok('2026-11-19'),false);assert.equal(ok('2026-02-30'),false);
+  for (const bad of ['2026-13-01','2026-00-10','2026-12-32','9999-99-99']) assert.equal(ok(bad),false);
+});
+test('an invalid shipping date is reported as missing evidence, not an error',async()=>{
+  const r=await dispatch('cart',{...fiat,...evidence,shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:'2026-13-01'}});
+  assert.ok(r.summary.pending.includes('shipping_source'));assert.equal(r.whatsapp,null);
 });

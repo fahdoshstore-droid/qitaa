@@ -29,7 +29,9 @@ const riyadhDay = ms => new Date(ms + RIYADH_MS).toISOString().slice(0,10);
 function shippingEvidence(e, now = Date.now()) {
   const url = httpsUrl(e?.url, SHIPPING_HOSTS);
   const day = String(e?.checkedOn ?? '');
-  if (!url || !/^\d{4}-\d{2}-\d{2}$/.test(day) || riyadhDay(Date.parse(day + 'T00:00:00Z') - RIYADH_MS) !== day) return null;
+  if (!url || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const t = Date.parse(day + 'T00:00:00Z');
+  if (!Number.isFinite(t) || new Date(t).toISOString().slice(0,10) !== day) return null; // month 13, 30 Feb ...
   const today = riyadhDay(now), oldest = riyadhDay(now - 30 * 864e5);
   return day <= today && day >= oldest ? {url, checkedOn:day} : null;
 }
