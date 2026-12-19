@@ -77,6 +77,32 @@ def test_status_moves_one_step_at_a_time():
     assert client.patch("/api/orders/NOPE", json={"status": "paid"}).status_code == 404
 
 
+def test_prices_are_locked_after_approval():
+    client.post("/api/orders", json=READY)
+    client.patch("/api/orders/T-2", json=APPROVE)
+    # The case found in review: price edited after approval, then sent to the customer.
+    r = client.patch("/api/orders/T-2", json={"sellingSar": 999})
+    assert r.status_code == 409 and "locked" in r.json()["detail"]
+    assert client.patch("/api/orders/T-2", json={"status": "quoted", "sellingSar": 999}).status_code == 409
+    o = client.get("/api/orders/T-2").json()
+    assert o["totals"]["sellingSar"] == 1411.78 and o["status"] == "approved" and o["approvedTotalSar"] == 1411.78
+    for status in ["quoted", "invoiced", "paid"]:
+        assert client.patch("/api/orders/T-2", json={"status": status}).status_code == 200
+    assert client.patch("/api/orders/T-2", json={"collectedSar": 1400}).status_code == 200
+
+
+def test_reprice_only_through_draft_and_new_approval():
+    client.post("/api/orders", json=READY)
+    client.patch("/api/orders/T-2", json=APPROVE)
+    client.patch("/api/orders/T-2", json={"status": "draft"})
+    assert client.patch("/api/orders/T-2", json={"sellingSar": 1450}).status_code == 200
+    assert client.patch("/api/orders/T-2", json=APPROVE).status_code == 409  # old total
+    o = client.patch("/api/orders/T-2", json={**APPROVE, "approvedTotalSar": 1450}).json()
+    assert o["status"] == "approved" and o["approvedTotalSar"] == 1450
+    r = client.patch("/api/orders/T-2", json={"status": "draft", "sellingSar": 1500})
+    assert r.status_code == 409  # price edits are checked before the status change
+
+
 def test_back_to_draft_needs_fresh_approval():
     client.post("/api/orders", json=READY)
     client.patch("/api/orders/T-2", json=APPROVE)

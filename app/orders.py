@@ -46,6 +46,7 @@ def allowed_next(current: str) -> list[str]:
 def _approvers() -> list[str]:
     return [a.strip().lower() for a in os.environ.get("QITAA_APPROVERS", "Fahad").split(",") if a.strip()]
 TOTAL_KEYS = ["partsSar", "shippingSar", "feesSar", "landedSar", "sellingSar", "collectedSar"]
+PRICE_KEYS = TOTAL_KEYS[:5]  # locked once an order leaves draft; collectedSar stays editable
 _lock = threading.Lock()
 
 
@@ -98,6 +99,11 @@ def _gate(order: dict, status: str, approved_by: str = "", current: str | None =
     pending = [p for p in order.get("pending") or [] if p != "approval"]
     if pending:
         raise HTTPException(409, "Cannot move to " + status + " while pending: " + ", ".join(pending))
+    if current not in (None, "draft", "cancelled"):
+        approved = order.get("approvedTotalSar")
+        selling = (order.get("totals") or {}).get("sellingSar")
+        if approved is not None and selling is not None and abs(approved - selling) >= 0.005:
+            raise HTTPException(409, "Selling price changed after approval; move back to draft and approve again")
     if current in (None, "draft", "cancelled"):
         if approved_by.lower() not in _approvers():
             raise HTTPException(409, "Fahad's approval (approvedBy) is required before " + status)
@@ -151,6 +157,7 @@ def _record(payload: dict) -> dict:
     _gate(record, status, approved_by, None, payload.get("approvedTotalSar"))
     if approved_by and status not in OPEN_STATUSES:
         record["approvedBy"] = approved_by
+        record["approvedTotalSar"] = record["totals"].get("sellingSar")
         record["pending"] = [p for p in record["pending"] if p != "approval"]
     stamp = _now()
     record.update(created_at=stamp, updated_at=stamp,
@@ -202,6 +209,12 @@ def update_order(order_id: str, payload: dict):
         if not order:
             raise HTTPException(404, "Order not found")
         note = _text(payload.get("note"))
+        price_edits = [k for k in PRICE_KEYS if k in payload]
+        if price_edits and order["status"] not in ("draft", "cancelled"):
+            raise HTTPException(409, "Prices are locked after approval (" + ", ".join(price_edits) +
+                                "); move the order back to draft and approve it again")
+        for key in price_edits:  # applied before any status change, so approval sees the new total
+            order["totals"][key] = _amount(payload[key], key)
         if "status" in payload:
             status = _status(payload["status"])
             if status != order["status"]:
@@ -210,17 +223,18 @@ def update_order(order_id: str, payload: dict):
                 _gate(order, status, approved_by, order["status"], payload.get("approvedTotalSar"))
                 if leaving_draft:
                     order["approvedBy"] = approved_by
+                    order["approvedTotalSar"] = order["totals"].get("sellingSar")
                     order["pending"] = [p for p in order.get("pending") or [] if p != "approval"]
                 if status == "draft":
                     order.pop("approvedBy", None)  # re-pricing needs a fresh approval
+                    order.pop("approvedTotalSar", None)
                 order["status"] = status
                 order["history"].append({"status": status, "at": _now(), "note": note,
                                          **({"approvedBy": approved_by} if approved_by else {})})
         if note:
             order["note"] = note
-        for key in TOTAL_KEYS:
-            if key in payload:
-                order["totals"][key] = _amount(payload[key], key)
+        if "collectedSar" in payload:
+            order["totals"]["collectedSar"] = _amount(payload["collectedSar"], "collectedSar")
         order["updated_at"] = _now()
         _save(orders)
     return order

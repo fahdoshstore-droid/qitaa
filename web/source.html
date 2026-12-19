@@ -36,7 +36,7 @@ document.getElementById('savekey').onclick=()=>{try{localStorage.setItem('qitaa_
 
 const $=id=>document.getElementById(id), make=(tag,value='')=>{const e=document.createElement(tag);e.textContent=value;return e};
 let selected=[],ref=null,version=0,lastDraft=null,shownTotal=null;
-try{$('shipday').value=new Date().toISOString().slice(0,10)}catch(e){}
+try{const d=new Date(Date.now()+3*3600e3).toISOString().slice(0,10);$('shipday').value=d;$('shipday').max=d}catch(e){}
 const pendingName={parts_or_fx:'سعر القطع',shipping:'الشحن',shipping_source:'رابط مصدر الشحن وتاريخه',fees_and_taxes:'الرسوم',rates:'النسب غير المعتمدة (عمولة 20%، جمارك 5%، ضريبة 15%)',fitment:'رقم الشاصي',approval:'اعتماد فهد لنفس الإجمالي'};
 function reset(full=true){
   version++;$('total').textContent='';$('save').hidden=true;$('keep').hidden=true;

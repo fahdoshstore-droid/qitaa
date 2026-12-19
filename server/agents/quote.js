@@ -23,13 +23,15 @@ function fitmentEvidence(f) {
   const catalogUrl = f?.catalogUrl == null || f.catalogUrl==='' ? null : httpsUrl(f.catalogUrl);
   return f?.catalogUrl && !catalogUrl ? null : {vin, catalogUrl};
 }
+// Dates are Riyadh calendar days (UTC+3, no DST): today back to 30 days ago; never a future day.
+const RIYADH_MS = 3 * 3600e3;
+const riyadhDay = ms => new Date(ms + RIYADH_MS).toISOString().slice(0,10);
 function shippingEvidence(e, now = Date.now()) {
   const url = httpsUrl(e?.url, SHIPPING_HOSTS);
   const day = String(e?.checkedOn ?? '');
-  if (!url || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
-  const t = Date.parse(day + 'T00:00:00Z');
-  const ageDays = (now - t) / 864e5;
-  return Number.isFinite(t) && ageDays > -2 && ageDays <= 30 ? {url, checkedOn:day} : null;
+  if (!url || !/^\d{4}-\d{2}-\d{2}$/.test(day) || riyadhDay(Date.parse(day + 'T00:00:00Z') - RIYADH_MS) !== day) return null;
+  const today = riyadhDay(now), oldest = riyadhDay(now - 30 * 864e5);
+  return day <= today && day >= oldest ? {url, checkedOn:day} : null;
 }
 function approvalEvidence(a) {
   const by = String(a?.by ?? '').trim();
@@ -123,4 +125,4 @@ function summarize(lines, req) {
     [String(req.car??''),...lines.map(l=>l.brand+' '+l.partNumber+' × '+l.qty),
      'الإجمالي شامل الشحن والجمارك والضريبة '+cost.sellingPrice.sar.toFixed(2)+' ريال'].join('\n')};
 }
-module.exports = {money, key, exact, check, normalize, summarize, APPROVED, SHIPPING_HOSTS};
+module.exports = {money, key, exact, check, normalize, summarize, APPROVED, SHIPPING_HOSTS, shippingEvidence, riyadhDay};

@@ -107,6 +107,7 @@ test('free text, wrong hosts, stale dates and a changed total do not count as ev
     [{shippingEvidence:'Shop and Ship'},'shipping_source'],
     [{shippingEvidence:{url:'https://evil.example/x',checkedOn:today}},'shipping_source'],
     [{shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:'2020-01-01'}},'shipping_source'],
+    [{shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:require('../server/agents/quote').riyadhDay(Date.now()+864e5)}},'shipping_source'],
     [{approval:'Fahad'},'approval'],[{approval:{by:'Someone',totalSar:1411.78}},'approval'],
     [{approval:{by:'Fahad',totalSar:1300}},'approval'],[{shippingSar:450},'approval'],
   ];
@@ -137,4 +138,12 @@ test('part numbers must match literally unless the equivalence is confirmed',asy
 test('a listing not confirmed new and in stock is refused',async()=>{
   const bare={...fiat.selections[0]};delete bare.isNew;delete bare.inStock;
   await assert.rejects(dispatch('cart',{...fiat,parts:[fiat.parts[0]],selections:[bare]}),/new and in stock/);
+});
+test('shipping check date: Riyadh today back to 30 days, never a future day',()=>{
+  const {shippingEvidence,riyadhDay}=require('../server/agents/quote');
+  const url='https://www.shopandship.com/ar/ratecalculator', now=Date.UTC(2026,11,19,22,30); // 01:30 on 20 Dec in Riyadh
+  const ok=d=>!!shippingEvidence({url,checkedOn:d},now);
+  assert.equal(riyadhDay(now),'2026-12-20');
+  assert.equal(ok('2026-12-20'),true);assert.equal(ok('2026-12-21'),false);
+  assert.equal(ok('2026-11-20'),true);assert.equal(ok('2026-11-19'),false);assert.equal(ok('2026-02-30'),false);
 });
