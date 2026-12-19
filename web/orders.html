@@ -10,7 +10,7 @@ small{color:#adc1d7}.num{direction:ltr;text-align:left}#sum span{margin-left:18p
 <div id="keybox" hidden style="margin:12px 0">الخدمة محمية بمفتاح. <input id="apikey" type="password" placeholder="مفتاح الخدمة"> <button id="savekey">حفظ</button></div>
 <section id="sum"></section>
 <section><table><thead><tr><th>الطلب</th><th>السيارة</th><th>الحالة</th><th>التكلفة الواصلة</th><th>سعر البيع</th><th>المحصّل</th><th>الناقص</th><th>آخر تحديث</th></tr></thead><tbody id="rows"></tbody></table>
-<small>تغيير الحالة يُحفظ مباشرة ويُسجَّل في تاريخ الطلب. لا تتقدم الحالة بعد المسودة إذا فيه نقص، والخروج من المسودة يحتاج اعتماد فهد. المبالغ بالريال.</small> <small id="note"></small></section>
+<small>تغيير الحالة يُحفظ مباشرة ويُسجَّل في تاريخ الطلب. الحالة تتقدم خطوة واحدة فقط، ولا تتقدم إذا فيه نقص، والخروج من المسودة يحتاج اعتماد فهد لنفس سعر البيع. المبالغ بالريال.</small> <small id="note"></small></section>
 <script>
 const apiKey=()=>{try{return localStorage.getItem('qitaa_api_key')||''}catch(e){return ''}};
 const H=(h={})=>apiKey()?{...h,'x-api-key':apiKey()}:h;
@@ -18,7 +18,7 @@ function needKey(res){if(res.status!==401)return false;document.getElementById('
 document.getElementById('savekey').onclick=()=>{try{localStorage.setItem('qitaa_api_key',document.getElementById('apikey').value.trim())}catch(e){}location.reload()};
 
 const names={draft:'مسودة',approved:'معتمد',quoted:'أُرسل للعميل',invoiced:'مفوتر',paid:'مدفوع',purchased:'مشترى',shipped:'مشحون',delivered:'مسلّم',cancelled:'ملغي'};
-const pend={parts_or_fx:'سعر القطع',shipping:'الشحن',shipping_source:'مصدر الشحن',fees_and_taxes:'الرسوم',fitment:'رقم الشاصي',approval:'اعتماد فهد'};
+const pend={parts_or_fx:'سعر القطع',shipping:'الشحن',shipping_source:'مصدر الشحن',fees_and_taxes:'الرسوم',rates:'نسب غير معتمدة',fitment:'رقم الشاصي',approval:'اعتماد فهد'};
 const cell=(v,cls)=>{const td=document.createElement('td');td.textContent=v??'—';if(cls)td.className=cls;return td};
 const sar=v=>v==null?null:Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const note=document.getElementById('note');
@@ -30,8 +30,8 @@ async function load(){
   const body=document.getElementById('rows');body.replaceChildren();
   for(const o of r.orders){
     const tr=document.createElement('tr'),sel=document.createElement('select'),st=document.createElement('td');
-    for(const s of r.statuses)sel.append(new Option(names[s],s,false,s===o.status));
-    sel.onchange=async()=>{const body={status:sel.value};if(sel.value==='approved')body.approvedBy='Fahad';const res=await fetch('/api/orders/'+encodeURIComponent(o.id),{method:'PATCH',headers:H({'Content-Type':'application/json'}),body:JSON.stringify(body)});needKey(res);if(!res.ok){let d='تعذر الحفظ';try{d=(await res.json()).detail||d}catch(e){}sel.title=d;sel.style.borderColor='#ff7b7b';note.textContent=d;return}load()};
+    for(const s of [o.status,...(o.next||[])])sel.append(new Option(names[s],s,false,s===o.status));
+    sel.onchange=async()=>{const body={status:sel.value};if(sel.value==='approved'){body.approvedBy='Fahad';body.approvedTotalSar=o.totals.sellingSar}const res=await fetch('/api/orders/'+encodeURIComponent(o.id),{method:'PATCH',headers:H({'Content-Type':'application/json'}),body:JSON.stringify(body)});needKey(res);if(!res.ok){let d='تعذر الحفظ';try{d=(await res.json()).detail||d}catch(e){}sel.title=d;sel.style.borderColor='#ff7b7b';note.textContent=d;return}load()};
     st.append(sel);
     tr.append(cell(o.id),cell(o.car),st,cell(sar(o.totals.landedSar),'num'),cell(sar(o.totals.sellingSar),'num'),cell(sar(o.totals.collectedSar),'num'),
       cell((o.pending||[]).map(p=>pend[p]||p).join('، ')||'—'),cell(o.updated_at.slice(0,10)));

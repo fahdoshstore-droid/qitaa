@@ -23,8 +23,28 @@ STATUSES = [
     "draft", "approved", "quoted", "invoiced", "paid",
     "purchased", "shipped", "delivered", "cancelled",
 ]
-PENDING_KEYS = ["parts_or_fx", "shipping", "shipping_source", "fees_and_taxes", "fitment", "approval"]
+PENDING_KEYS = ["parts_or_fx", "shipping", "shipping_source", "fees_and_taxes", "rates", "fitment", "approval"]
 OPEN_STATUSES = {"draft", "cancelled"}
+FLOW = STATUSES[:8]  # draft .. delivered, one step at a time
+
+
+def allowed_next(current: str) -> list[str]:
+    """Forward one step; cancel before delivery; back to draft (re-price) only before invoicing."""
+    if current == "cancelled":
+        return ["draft"]
+    nxt = []
+    i = FLOW.index(current)
+    if i + 1 < len(FLOW):
+        nxt.append(FLOW[i + 1])
+    if current in ("approved", "quoted"):
+        nxt.append("draft")
+    if current != "delivered":
+        nxt.append("cancelled")
+    return nxt
+
+
+def _approvers() -> list[str]:
+    return [a.strip().lower() for a in os.environ.get("QITAA_APPROVERS", "Fahad").split(",") if a.strip()]
 TOTAL_KEYS = ["partsSar", "shippingSar", "feesSar", "landedSar", "sellingSar", "collectedSar"]
 _lock = threading.Lock()
 
@@ -67,16 +87,23 @@ def _text(value, limit=300):
     return str(value or "").strip()[:limit]
 
 
-def _gate(order: dict, status: str, approved_by: str = "", current: str | None = None) -> None:
-    """No status past draft while anything is pending. Leaving draft needs a named approver."""
+def _gate(order: dict, status: str, approved_by: str = "", current: str | None = None,
+          approved_total=None) -> None:
+    """Enforce the flow, no progress while pending, and approval of the exact total when leaving draft."""
+    if current is not None and status not in allowed_next(current):
+        raise HTTPException(409, "Cannot move from " + current + " to " + status +
+                            "; allowed: " + ", ".join(allowed_next(current)))
     if status in OPEN_STATUSES:
         return
     pending = [p for p in order.get("pending") or [] if p != "approval"]
     if pending:
         raise HTTPException(409, "Cannot move to " + status + " while pending: " + ", ".join(pending))
-    leaving_draft = current in (None, "draft", "cancelled")
-    if leaving_draft and not (approved_by or order.get("approvedBy")):
-        raise HTTPException(409, "Fahad's approval (approvedBy) is required before " + status)
+    if current in (None, "draft", "cancelled"):
+        if approved_by.lower() not in _approvers():
+            raise HTTPException(409, "Fahad's approval (approvedBy) is required before " + status)
+        selling = (order.get("totals") or {}).get("sellingSar")
+        if selling is not None and (not isinstance(approved_total, (int, float)) or abs(approved_total - selling) >= 0.005):
+            raise HTTPException(409, "approvedTotalSar must equal the selling price " + str(selling))
 
 
 def _record(payload: dict) -> dict:
@@ -118,8 +145,10 @@ def _record(payload: dict) -> dict:
             record["totals"][key] = _amount(given, key)
     if payload.get("collectedSar") is not None:
         record["totals"]["collectedSar"] = _amount(payload["collectedSar"], "collectedSar")
+    if record["source"] == "engine" and status != "draft":
+        raise HTTPException(409, "New engine orders start as draft")
     approved_by = _text(payload.get("approvedBy"), 80)
-    _gate(record, status, approved_by)
+    _gate(record, status, approved_by, None, payload.get("approvedTotalSar"))
     if approved_by and status not in OPEN_STATUSES:
         record["approvedBy"] = approved_by
         record["pending"] = [p for p in record["pending"] if p != "approval"]
@@ -132,6 +161,8 @@ def _record(payload: dict) -> dict:
 @router.get("")
 def list_orders():
     orders = sorted(_load().values(), key=lambda o: o["created_at"])
+    for o in orders:
+        o["next"] = allowed_next(o["status"])
     collected = sum(o["totals"].get("collectedSar") or 0 for o in orders)
     by_status = {s: sum(o["status"] == s for o in orders) for s in STATUSES}
     return {"count": len(orders), "collectedSar": round(collected, 2), "byStatus": by_status,
@@ -175,10 +206,13 @@ def update_order(order_id: str, payload: dict):
             status = _status(payload["status"])
             if status != order["status"]:
                 approved_by = _text(payload.get("approvedBy"), 80)
-                _gate(order, status, approved_by, order["status"])
-                if approved_by and status not in OPEN_STATUSES:
+                leaving_draft = order["status"] in ("draft", "cancelled") and status not in OPEN_STATUSES
+                _gate(order, status, approved_by, order["status"], payload.get("approvedTotalSar"))
+                if leaving_draft:
                     order["approvedBy"] = approved_by
                     order["pending"] = [p for p in order.get("pending") or [] if p != "approval"]
+                if status == "draft":
+                    order.pop("approvedBy", None)  # re-pricing needs a fresh approval
                 order["status"] = status
                 order["history"].append({"status": status, "at": _now(), "note": note,
                                          **({"approvedBy": approved_by} if approved_by else {})})

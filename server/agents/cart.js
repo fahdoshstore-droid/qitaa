@@ -1,6 +1,6 @@
 'use strict';
 
-const {normalize, check, key, summarize} = require('./quote');
+const {normalize, check, key, exact, summarize} = require('./quote');
 
 const hosts = {
   usa:['www.ebay.com','www.rockauto.com','www.gmpartsgiant.com','parts.moparoriginalparts.com','store.mopar.com','www.moparpartsgiant.com'],
@@ -28,6 +28,8 @@ function draft(input, region) {
     check(matches.length<=1,'Choose a single seller per part');
     const s = matches[0];
     if (!s) return {...p,selected:null,added:false};
+    check(exact(s.partNumber,p.partNumber) || s.confirmedEquivalent===true,
+      'Part number '+s.partNumber+' differs from '+p.partNumber+'; confirm the equivalence explicitly');
     check(!used.has(s) && (region==='all'||s.region===region) && safeLink(s.url,s.region), 'Invalid market or URL');
     check(typeof s.seller==='string' && s.seller.trim() && typeof s.brand==='string' &&
       Number.isFinite(s.price) && s.price>0 && s.price<=1e7 &&

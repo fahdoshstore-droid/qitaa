@@ -88,16 +88,51 @@ test('research links (Google AI, Facebook, Muse) are attached but never priced',
   assert.ok(!('googleAi' in searchLinks('usa',{partNumber:'X',brand:'Y'})));
   assert.equal(researchLinks({partNumber:'X',brand:''}).facebookMarketplace,'https://www.facebook.com/marketplace/search/?query=X');
 });
-test('customer text needs fitment, a documented shipping source and Fahad approval',async()=>{
-  const evidence={fitmentReference:'VIN checked',shippingSource:'Shop and Ship calculator',approvedBy:'Fahad'};
+const today=new Date().toISOString().slice(0,10);
+const evidence={fitment:{vin:'1HGCM82633A004352'},
+  shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:today},
+  approval:{by:'Fahad',totalSar:1411.78}};
+test('customer text needs VIN, a dated shipping source and approval of the same total',async()=>{
   for (const k of Object.keys(evidence)) {
     const partial={...evidence};delete partial[k];
     const r=await dispatch('cart',{...fiat,...partial});
     assert.equal(r.whatsapp,null);assert.equal(r.summary.pending.length,1);
   }
   const ok=await dispatch('cart',{...fiat,...evidence});
-  assert.deepEqual(ok.summary.pending,[]);assert.match(ok.whatsapp,/1411\.78/);
-  assert.equal(ok.summary.shippingSource,'Shop and Ship calculator');assert.equal(ok.summary.approvedBy,'Fahad');
+  assert.deepEqual(ok.summary.pending,[]);assert.match(ok.whatsapp,/1411\.78/);assert.equal(ok.summary.approvedTotal,true);
+});
+test('free text, wrong hosts, stale dates and a changed total do not count as evidence',async()=>{
+  const cases=[
+    [{fitment:'VIN checked'},'fitment'],[{fitment:{vin:'SHORT'}},'fitment'],
+    [{shippingEvidence:'Shop and Ship'},'shipping_source'],
+    [{shippingEvidence:{url:'https://evil.example/x',checkedOn:today}},'shipping_source'],
+    [{shippingEvidence:{url:'https://www.shopandship.com/ar/ratecalculator',checkedOn:'2020-01-01'}},'shipping_source'],
+    [{approval:'Fahad'},'approval'],[{approval:{by:'Someone',totalSar:1411.78}},'approval'],
+    [{approval:{by:'Fahad',totalSar:1300}},'approval'],[{shippingSar:450},'approval'],
+  ];
+  for (const [change,expected] of cases) {
+    const r=await dispatch('cart',{...fiat,...evidence,...change});
+    assert.equal(r.whatsapp,null,JSON.stringify(change));assert.ok(r.summary.pending.includes(expected),JSON.stringify(change));
+  }
+});
+test('zero or changed rates never produce a customer quote, even when approved',async()=>{
+  for (const change of [{commission_rate:0},{customsRate:0},{vatRate:0},{feesSar:0},{commission_rate:0.1}]) {
+    const probe=await dispatch('cart',{...fiat,...evidence,...change});
+    const r=await dispatch('cart',{...fiat,...evidence,...change,approval:{by:'Fahad',totalSar:probe.cost.sellingPrice.sar}});
+    assert.equal(r.summary.standardRates,false);assert.ok(r.summary.pending.includes('rates'));assert.equal(r.whatsapp,null);
+  }
+});
+test('part numbers must match literally unless the equivalence is confirmed',async()=>{
+  const dashed={...fiat.selections[0],partNumber:'68211488-AA'};
+  const one={...fiat,parts:[fiat.parts[0]]};
+  await assert.rejects(dispatch('cart',{...one,selections:[dashed]}),/confirm the equivalence/);
+  const ok=await dispatch('cart',{...one,selections:[{...dashed,confirmedEquivalent:true}]});
+  assert.equal(ok.items[0].selected.seller,'MoparPartsGiant');
+  const {eligible}=require('../server/agents/suppliers');
+  const offer={partNumber:'68211488-AA',brand:'Mopar',country:'US',inStock:true,isNew:true,price:79,currency:'USD',moq:1,
+    url:'https://www.ebay.com/itm/1'};
+  assert.equal(eligible(offer,{partNumber:'68211488AA',brand:'Mopar',qty:1},'usa'),false);
+  assert.equal(eligible({...offer,partNumber:'68211488aa'},{partNumber:'68211488AA',brand:'Mopar',qty:1},'usa'),true);
 });
 test('a listing not confirmed new and in stock is refused',async()=>{
   const bare={...fiat.selections[0]};delete bare.isNew;delete bare.inStock;

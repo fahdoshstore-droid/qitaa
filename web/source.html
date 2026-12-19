@@ -19,9 +19,11 @@ button{background:#7ddbb8;color:#102431;cursor:pointer;font-weight:bold}label{di
 <label>إجمالي الشحن بالريال<input type="number" id="ship"></label>
 <label>الجمارك والضريبة بالريال<input type="number" id="tax" placeholder="تلقائي"></label>
 <label>العمولة ٪<input type="number" id="fee" value="20"></label>
-<label>مصدر الشحن<input id="shipsrc" placeholder="مثال: سلة RockAuto أو حاسبة Shop and Ship بتاريخ اليوم"></label>
-<label>مرجع المطابقة<input id="fit" placeholder="رقم الشاصي أو صفحة الكتالوج"></label>
-<label><input type="checkbox" id="ok"> اعتمد فهد السعر</label>
+<label>رابط مصدر الشحن<input id="shipsrc" type="url" placeholder="https://www.shopandship.com/... أو رابط السلة"></label>
+<label>تاريخ التحقق من الشحن<input id="shipday" type="date"></label>
+<label>رقم الشاصي (17 خانة)<input id="vin" maxlength="17" placeholder="VIN"></label>
+<label>رابط صفحة الكتالوج (اختياري)<input id="cat" type="url"></label>
+<label><input type="checkbox" id="ok"> اعتمد فهد الإجمالي الظاهر</label>
 <small>اجمع الشحن الداخلي وتكلفة كل طرد من <a target="_blank" rel="noopener" href="https://www.shopandship.com/ar/ratecalculator">Shop &amp; Ship</a>. اترك أي مبلغ مجهول فارغًا. إذا تركت الجمارك والضريبة فارغة تُحسب تلقائيًا: جمارك 5% من القطع والشحن، وضريبة 15% بعد الجمارك.</small>
 <button id="calc">احتساب السلة المحلية</button> <a id="save" hidden download="QITAA-draft.json">حفظ المسودة</a> <button id="keep" hidden>حفظ في سجل الطلبات</button> <a href="/orders">السجل</a>
 <output id="total"></output></section>
@@ -33,8 +35,9 @@ function needKey(res){if(res.status!==401)return false;document.getElementById('
 document.getElementById('savekey').onclick=()=>{try{localStorage.setItem('qitaa_api_key',document.getElementById('apikey').value.trim())}catch(e){}location.reload()};
 
 const $=id=>document.getElementById(id), make=(tag,value='')=>{const e=document.createElement(tag);e.textContent=value;return e};
-let selected=[],ref=null,version=0,lastDraft=null;
-const pendingName={parts_or_fx:'سعر القطع',shipping:'الشحن',shipping_source:'مصدر الشحن',fees_and_taxes:'الرسوم',fitment:'مرجع المطابقة',approval:'اعتماد فهد'};
+let selected=[],ref=null,version=0,lastDraft=null,shownTotal=null;
+try{$('shipday').value=new Date().toISOString().slice(0,10)}catch(e){}
+const pendingName={parts_or_fx:'سعر القطع',shipping:'الشحن',shipping_source:'رابط مصدر الشحن وتاريخه',fees_and_taxes:'الرسوم',rates:'النسب غير المعتمدة (عمولة 20%، جمارك 5%، ضريبة 15%)',fitment:'رقم الشاصي',approval:'اعتماد فهد لنفس الإجمالي'};
 function reset(full=true){
   version++;$('total').textContent='';$('save').hidden=true;$('keep').hidden=true;
   if(full){selected=[];$('offers').replaceChildren();$('msg').textContent=''}
@@ -51,7 +54,7 @@ function request(){
   const num=id=>$(id).value===''?null:Number($(id).value);
   const parts=[...$('rows').children].map(d=>Object.fromEntries([...d.querySelectorAll('input')].map(i=>[i.name,i.type==='number'?(i.value?Number(i.value):null):i.value.trim()])));
   if(!parts.length||parts.some(p=>!p.brand||!p.partNumber||!p.qty))throw Error('أكمل العلامة ورقم القطعة والكمية');
-  return {parts,request_id:ref,region:$('region').value,car:$('car').value,fx:{USD:num('USD'),GBP:num('GBP'),CNY:num('CNY')},commission:num('fee')/100,shippingSar:num('ship'),feesSar:num('tax'),shippingSource:$('shipsrc').value.trim(),fitmentReference:$('fit').value.trim(),approvedBy:$('ok').checked?'Fahad':''};
+  return {parts,request_id:ref,region:$('region').value,car:$('car').value,fx:{USD:num('USD'),GBP:num('GBP'),CNY:num('CNY')},commission:num('fee')/100,shippingSar:num('ship'),feesSar:num('tax'),shippingEvidence:{url:$('shipsrc').value.trim(),checkedOn:$('shipday').value},fitment:{vin:$('vin').value.trim(),catalogUrl:$('cat').value.trim()},approval:$('ok').checked&&shownTotal!=null?{by:'Fahad',totalSar:shownTotal}:null};
 }
 async function post(path,data){
   const res=await fetch('/api/parts/'+path,{method:'POST',headers:H({'Content-Type':'application/json'}),body:JSON.stringify(data)});needKey(res);
@@ -92,6 +95,7 @@ $('calc').onclick=async()=>{
   try{const data={...request(),selections:selected.filter(Boolean)};
     const r=await post('add-to-cart',data);if(v!==version)return;
     const s=r.summary,amount=x=>x==null?'معلّق':x.toFixed(2)+' ريال';
+    const total=r.cost?.sellingPrice.sar??null;if(total!==shownTotal&&!s.approvedTotal)$('ok').checked=false;shownTotal=total;
     $('total').textContent=[...r.parcels.map(p=>p.seller+' · '+(p.goodsKg??'؟')+' كجم'),'القطع '+amount(s.partsSar),'مع الشحن '+amount(s.deliveredSar),...(s.duties?.source==='formula'?['الجمارك '+amount(s.duties.customsSar),'الضريبة '+amount(s.duties.vatSar)]:['الرسوم '+amount(s.feesSar)]),'التكلفة الواصلة '+amount(s.landedSar),'سعر البيع '+amount(r.cost?.sellingPrice.sar),...(s.pending.length?['ناقص: '+s.pending.map(k=>pendingName[k]||k).join('، ')]:['رسالة العميل:',r.whatsapp]),'مسودة محلية فقط. لم يتم الشراء.'].join('\n');
     if($('save').href)URL.revokeObjectURL($('save').href);
     $('save').href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));$('save').hidden=false;$('keep').hidden=false;lastDraft=data

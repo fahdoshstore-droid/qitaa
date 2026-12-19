@@ -2,7 +2,7 @@
 
 const axios = require('axios');
 const cheerio = require('cheerio');
-const {key} = require('./quote');
+const {key, exact} = require('./quote');
 const {safeLink} = require('./cart');
 
 const markets = {
@@ -30,7 +30,7 @@ async function get(url,config={}) {
 const many = x => Array.isArray(x) ? x : x==null ? [] : [x];
 const same = (a,b) => !!key(a) && key(a)===key(b);
 function eligible(o,p,region) {
-  return same(o.partNumber,p.partNumber) && key(o.brand) && (!p.brand || same(o.brand,p.brand)) &&
+  return exact(o.partNumber,p.partNumber) && key(o.brand) && (!p.brand || same(o.brand,p.brand)) &&
     o.country===markets[region].country && o.inStock && o.isNew && o.price>0 && Number.isFinite(o.price) &&
     ['USD','SAR','GBP','CNY'].includes(o.currency) && o.moq<=p.qty &&
     (o.available==null || o.available>=p.qty) && safeLink(o.url,region);

@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,7 +20,10 @@ FIAT = {
          "isNew": True, "inStock": True},
     ],
 }
-READY = {**FIAT, "request_id": "T-2", "shippingSource": "Shop and Ship calculator", "fitmentReference": "VIN checked"}
+TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+READY = {**FIAT, "request_id": "T-2", "fitment": {"vin": "1HGCM82633A004352"},
+         "shippingEvidence": {"url": "https://www.shopandship.com/ar/ratecalculator", "checkedOn": TODAY}}
+APPROVE = {"status": "approved", "approvedBy": "Fahad", "approvedTotalSar": 1411.78}
 
 
 @pytest.fixture(autouse=True)
@@ -46,21 +51,44 @@ def test_cannot_approve_while_shipping_or_fitment_pending():
     assert client.get("/api/orders/T-1").json()["status"] == "draft"
 
 
-def test_leaving_draft_needs_named_approval_then_history():
+def test_leaving_draft_needs_approval_of_the_same_total():
     o = client.post("/api/orders", json=READY).json()
     assert o["pending"] == ["approval"]
-    assert client.patch("/api/orders/T-2", json={"status": "paid"}).status_code == 409
-    o = client.patch("/api/orders/T-2", json={"status": "approved", "approvedBy": "Fahad"}).json()
+    assert client.patch("/api/orders/T-2", json={"status": "approved"}).status_code == 409
+    assert client.patch("/api/orders/T-2", json={**APPROVE, "approvedTotalSar": 1300}).status_code == 409
+    assert client.patch("/api/orders/T-2", json={**APPROVE, "approvedBy": "Someone"}).status_code == 409
+    o = client.patch("/api/orders/T-2", json=APPROVE).json()
     assert o["status"] == "approved" and o["approvedBy"] == "Fahad" and o["pending"] == []
+
+
+def test_status_moves_one_step_at_a_time():
+    client.post("/api/orders", json=READY)
+    client.patch("/api/orders/T-2", json=APPROVE)
+    r = client.patch("/api/orders/T-2", json={"status": "paid"})
+    assert r.status_code == 409 and "allowed: quoted" in r.json()["detail"]
+    for status in ["quoted", "invoiced"]:
+        assert client.patch("/api/orders/T-2", json={"status": status}).status_code == 200
     o = client.patch("/api/orders/T-2", json={"status": "paid", "collectedSar": 1500, "note": "تحويل بنكي"}).json()
-    assert [h["status"] for h in o["history"]] == ["draft", "approved", "paid"]
+    assert [h["status"] for h in o["history"]] == ["draft", "approved", "quoted", "invoiced", "paid"]
     assert client.get("/api/orders").json()["collectedSar"] == 1500
+    assert client.get("/api/orders").json()["orders"][0]["next"] == ["purchased", "cancelled"]
+    assert client.patch("/api/orders/T-2", json={"status": "draft"}).status_code == 409
     assert client.patch("/api/orders/T-2", json={"status": "lost"}).status_code == 400
     assert client.patch("/api/orders/NOPE", json={"status": "paid"}).status_code == 404
 
 
+def test_back_to_draft_needs_fresh_approval():
+    client.post("/api/orders", json=READY)
+    client.patch("/api/orders/T-2", json=APPROVE)
+    o = client.patch("/api/orders/T-2", json={"status": "draft", "note": "إعادة تسعير"}).json()
+    assert "approvedBy" not in o
+    assert client.patch("/api/orders/T-2", json={"status": "approved"}).status_code == 409
+    assert client.patch("/api/orders/T-2", json=APPROVE).status_code == 200
+
+
 def test_import_list_without_parts():
     seed = [{"id": "T-A", "car": "Test car A", "status": "delivered", "approvedBy": "Fahad",
+             "approvedTotalSar": 1000,
              "totals": {"sellingSar": 1000, "landedSar": 800, "collectedSar": 1000}},
             {"id": "T-B", "car": "Test car B", "status": "draft", "pending": ["shipping"],
              "totals": {"sellingSar": 2000}}]
@@ -69,6 +97,7 @@ def test_import_list_without_parts():
     assert r["count"] == 2 and r["collectedSar"] == 1000 and r["byStatus"]["delivered"] == 1
     assert client.patch("/api/orders/T-B", json={"status": "approved", "approvedBy": "Fahad"}).status_code == 409
     assert client.post("/api/orders", json=[{"id": "T-C", "status": "delivered"}]).status_code == 409
+    assert client.post("/api/orders", json={**READY, "request_id": "T-9", "status": "quoted"}).status_code == 409
     assert client.post("/api/orders", json=[{"id": "bad id!"}]).status_code == 400
     assert client.post("/api/orders", json=[{"id": "X1", "totals": {"sellingSar": -1}}]).status_code == 400
     assert "orders" in client.get("/orders").text

@@ -2,6 +2,39 @@
 
 const money = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const key = value => String(value ?? '').trim().toUpperCase().replace(/[-. /]/g, '');
+// Literal part-number match (case-insensitive only). Formatting variants need explicit confirmation.
+const exact = (a, b) => !!String(a ?? '').trim() && String(a ?? '').trim().toUpperCase()===String(b ?? '').trim().toUpperCase();
+
+// Approved QITAA rates. A customer quote is only produced on these.
+const APPROVED = {customsRate:.05, vatRate:.15, commission:.20};
+const SHIPPING_HOSTS = ['www.shopandship.com','shopandship.com','www.aramex.com','www.rockauto.com',
+  'www.moparpartsgiant.com','www.gmpartsgiant.com','www.ebay.com','www.ebay.co.uk','www.autodoc.co.uk'];
+const approvers = () => String(process.env.QITAA_APPROVERS || 'Fahad').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+function httpsUrl(value, hosts) {
+  try {
+    const u = new URL(String(value ?? ''));
+    return u.protocol==='https:' && !u.username && !u.password && (!hosts || hosts.includes(u.hostname)) ? u.href : null;
+  } catch { return null; }
+}
+// Structured evidence. Anything malformed or free text counts as missing.
+function fitmentEvidence(f) {
+  const vin = String(f?.vin ?? '').trim().toUpperCase();
+  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return null;
+  const catalogUrl = f?.catalogUrl == null || f.catalogUrl==='' ? null : httpsUrl(f.catalogUrl);
+  return f?.catalogUrl && !catalogUrl ? null : {vin, catalogUrl};
+}
+function shippingEvidence(e, now = Date.now()) {
+  const url = httpsUrl(e?.url, SHIPPING_HOSTS);
+  const day = String(e?.checkedOn ?? '');
+  if (!url || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const t = Date.parse(day + 'T00:00:00Z');
+  const ageDays = (now - t) / 864e5;
+  return Number.isFinite(t) && ageDays > -2 && ageDays <= 30 ? {url, checkedOn:day} : null;
+}
+function approvalEvidence(a) {
+  const by = String(a?.by ?? '').trim();
+  return by && approvers().includes(by.toLowerCase()) && Number.isFinite(a?.totalSar) ? {by, totalSar:a.totalSar} : null;
+}
 function check(condition, message) {
   if (!condition) throw Object.assign(new Error(message), {status:400});
 }
@@ -30,8 +63,10 @@ function normalize(input, options={}) {
   req.shippingSar = req.shippingSar ?? req.shipping_sar ?? null;
   for (const k of ['shippingSar','feesSar']) if (req[k]!=null) number(req[k],k);
   // Proven QITAA formula: customs on (parts + shipping), VAT on (base + customs).
-  // Evidence the review text depends on: VIN/catalog check, where the shipping figure came from, Fahad's approval.
-  for (const k of ['fitmentReference','shippingSource','approvedBy']) req[k] = String(req[k] ?? '').trim().slice(0,300);
+  // Evidence the customer text depends on: VIN, a dated shipping source, and Fahad's approval of this exact total.
+  req.fitment = fitmentEvidence(req.fitment);
+  req.shippingEvidence = shippingEvidence(req.shippingEvidence);
+  req.approval = approvalEvidence(req.approval);
   req.customsRate = number(req.customsRate ?? .05, 'customsRate', 0, 1);
   req.vatRate = number(req.vatRate ?? .15, 'vatRate', 0, 1);
   req.fx = {USD:number(req.fx?.USD ?? 3.75,'USD',.0001,1000),SAR:1,
@@ -62,15 +97,6 @@ function summarize(lines, req) {
   }
   const feesSar = feesRaw==null ? null : money(feesRaw);
   const landedSar = deliveredRaw==null || feesRaw==null ? null : money(deliveredRaw+feesRaw);
-  const pending = [];
-  if (partsSar==null) pending.push('parts_or_fx');
-  if (shippingSar==null) pending.push('shipping');
-  else if (!req.shippingSource) pending.push('shipping_source');
-  if (feesSar==null) pending.push('fees_and_taxes');
-  if (!req.fitmentReference) pending.push('fitment');
-  if (!req.approvedBy) pending.push('approval');
-  const {shippingSource,approvedBy} = req;
-  const summary = {weightKg,partsSar,shippingSar,shippingSource,deliveredSar,feesSar,landedSar,commission,duties,approvedBy,pending};
   const pair = sar => ({sar,usd:money(sar/req.fx.USD)});
   const fee = landedSar==null ? null : money(landedSar*commission);
   const cost = landedSar==null ? null : {
@@ -79,8 +105,22 @@ function summarize(lines, req) {
     landedCost:pair(landedSar),commission:{rate:commission,...pair(fee)},
     sellingPrice:pair(money(landedSar+fee))
   };
+  const standardRates = commission===APPROVED.commission && customsRate===APPROVED.customsRate &&
+    vatRate===APPROVED.vatRate && duties?.source!=='manual';
+  const {fitment,shippingEvidence:shipping,approval} = req;
+  const approvedTotal = !!(approval && cost && Math.abs(approval.totalSar-cost.sellingPrice.sar) < .005);
+  const pending = [];
+  if (partsSar==null) pending.push('parts_or_fx');
+  if (shippingSar==null) pending.push('shipping');
+  else if (!shipping) pending.push('shipping_source');
+  if (feesSar==null) pending.push('fees_and_taxes');
+  if (!standardRates) pending.push('rates');
+  if (!fitment) pending.push('fitment');
+  if (!approvedTotal) pending.push('approval');
+  const summary = {weightKg,partsSar,shippingSar,deliveredSar,feesSar,landedSar,commission,duties,
+    standardRates,fitment,shippingEvidence:shipping,approval,approvedTotal,pending};
   return {summary,cost,whatsapp: pending.length ? null :
     [String(req.car??''),...lines.map(l=>l.brand+' '+l.partNumber+' × '+l.qty),
      'الإجمالي شامل الشحن والجمارك والضريبة '+cost.sellingPrice.sar.toFixed(2)+' ريال'].join('\n')};
 }
-module.exports = {money, key, check, normalize, summarize};
+module.exports = {money, key, exact, check, normalize, summarize, APPROVED, SHIPPING_HOSTS};
