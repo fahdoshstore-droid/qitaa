@@ -119,6 +119,30 @@ def _gate(order: dict, status: str, approved_by: str = "", current: str | None =
             raise HTTPException(409, "approvedTotalSar must equal the selling price " + str(selling))
 
 
+ENGINE_SKIP = ("id", "status", "note", "approvedBy", "approvedTotalSar", "approval", "totals", "collectedSar", "pending")
+
+
+def _compute(record: dict, approval: dict | None = None) -> None:
+    """Recompute an engine order from its stored inputs. The engine is the only source of its totals."""
+    payload = dict(record["inputs"])
+    if approval:
+        payload["approval"] = approval
+    draft = sourcing.run("cart", payload)
+    s, cost = draft["summary"], draft.get("cost") or {}
+    record["parts"] = [{"partNumber": p["partNumber"], "brand": p["brand"], "qty": p["qty"]} for p in draft["items"]]
+    record["selections"] = [
+        {"partNumber": p["partNumber"], **{k: p["selected"][k] for k in ("seller", "price", "currency", "url")}}
+        for p in draft["items"] if p.get("selected")
+    ]
+    record["pending"] = s["pending"]
+    collected = record["totals"].get("collectedSar")
+    record["totals"] = {
+        "partsSar": s["partsSar"], "shippingSar": s["shippingSar"], "feesSar": s["feesSar"],
+        "landedSar": s["landedSar"], "sellingSar": (cost.get("sellingPrice") or {}).get("sar"),
+        "collectedSar": collected,
+    }
+
+
 def _record(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise HTTPException(400, "Order must be an object")
@@ -134,28 +158,18 @@ def _record(payload: dict) -> dict:
         "totals": {k: None for k in TOTAL_KEYS}, "source": "manual",
     }
     if payload.get("parts"):
-        # Same engine as /api/parts/add-to-cart: one source of truth for prices.
-        draft = sourcing.run("cart", {k: v for k, v in payload.items() if k not in ("id", "status", "note")})
-        s, cost = draft["summary"], draft.get("cost") or {}
-        record["parts"] = [
-            {"partNumber": p["partNumber"], "brand": p["brand"], "qty": p["qty"]} for p in draft["items"]
-        ]
-        record["selections"] = [
-            {"partNumber": p["partNumber"], **{k: p["selected"][k] for k in ("seller", "price", "currency", "url")}}
-            for p in draft["items"] if p.get("selected")
-        ]
-        record["pending"] = s["pending"]
-        record["totals"].update({
-            "partsSar": s["partsSar"], "shippingSar": s["shippingSar"], "feesSar": s["feesSar"],
-            "landedSar": s["landedSar"], "sellingSar": (cost.get("sellingPrice") or {}).get("sar"),
-        })
+        # Same engine as /api/parts/add-to-cart. Its inputs are kept; its totals are never typed in.
+        if payload.get("totals"):
+            raise HTTPException(400, "Engine orders compute their totals; send inputs, not totals")
         record["source"] = "engine"
+        record["inputs"] = {k: v for k, v in payload.items() if k not in ENGINE_SKIP}
+        _compute(record)
     else:
         record["pending"] = [p for p in payload.get("pending") or [] if p in PENDING_KEYS]
-    for key in TOTAL_KEYS:
-        given = (payload.get("totals") or {}).get(key)
-        if given is not None:
-            record["totals"][key] = _amount(given, key)
+        for key in TOTAL_KEYS:
+            given = (payload.get("totals") or {}).get(key)
+            if given is not None:
+                record["totals"][key] = _amount(given, key)
     if payload.get("collectedSar") is not None:
         record["totals"]["collectedSar"] = _amount(payload["collectedSar"], "collectedSar")
     if record["source"] == "engine" and status != "draft":
@@ -216,17 +230,35 @@ def update_order(order_id: str, payload: dict):
         if not order:
             raise HTTPException(404, "Order not found")
         note = _text(payload.get("note"))
+        engine = order.get("source") == "engine"
         price_edits = [k for k in PRICE_KEYS if k in payload]
-        if price_edits and order["status"] not in ("draft", "cancelled"):
-            raise HTTPException(409, "Prices are locked after approval (" + ", ".join(price_edits) +
-                                "); move the order back to draft and approve it again")
-        for key in price_edits:  # applied before any status change, so approval sees the new total
+        editing = price_edits or "inputs" in payload
+        if editing and order["status"] not in ("draft", "cancelled"):
+            raise HTTPException(409, "Prices are locked after approval; move the order back to draft and approve it again")
+        if engine and price_edits:
+            raise HTTPException(409, "This order's totals come from the engine (" + ", ".join(price_edits) +
+                                "); change its inputs instead")
+        if "inputs" in payload:
+            if not engine or not isinstance(payload["inputs"], dict):
+                raise HTTPException(400, "inputs can only update an engine order")
+            changes = {k: v for k, v in payload["inputs"].items() if k not in ENGINE_SKIP}
+            order["inputs"] = {**order["inputs"], **changes}
+            order.pop("approvedBy", None)
+            order.pop("approvedTotalSar", None)
+            _compute(order)  # a missing input leaves the total empty and the item pending
+        for key in price_edits:  # manual drafts only
             order["totals"][key] = _amount(payload[key], key)
         if "status" in payload:
             status = _status(payload["status"])
             if status != order["status"]:
                 approved_by = _text(payload.get("approvedBy"), 80)
                 leaving_draft = order["status"] in ("draft", "cancelled") and status not in OPEN_STATUSES
+                if leaving_draft and not engine:
+                    raise HTTPException(409, "Only engine-computed orders can be approved here; create it with parts")
+                if leaving_draft:
+                    total = payload.get("approvedTotalSar")
+                    approval = {"by": approved_by, "totalSar": total} if approved_by and isinstance(total, (int, float)) and not isinstance(total, bool) else None
+                    _compute(order, approval)  # fresh inputs, rates and evidence, checked by the engine
                 _gate(order, status, approved_by, order["status"], payload.get("approvedTotalSar"))
                 if leaving_draft:
                     order["approvedBy"] = approved_by

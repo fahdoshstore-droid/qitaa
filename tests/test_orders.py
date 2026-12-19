@@ -91,39 +91,53 @@ def test_prices_are_locked_after_approval():
     assert client.patch("/api/orders/T-2", json={"collectedSar": 1400}).status_code == 200
 
 
-def test_reprice_only_through_draft_and_new_approval():
+def test_reprice_only_through_draft_inputs_and_new_approval():
     client.post("/api/orders", json=READY)
     client.patch("/api/orders/T-2", json=APPROVE)
+    assert client.patch("/api/orders/T-2", json={"inputs": {"shippingSar": 450}}).status_code == 409  # locked
     client.patch("/api/orders/T-2", json={"status": "draft"})
-    assert client.patch("/api/orders/T-2", json={"sellingSar": 1450}).status_code == 200
+    o = client.patch("/api/orders/T-2", json={"inputs": {"shippingSar": 450}}).json()
+    new_total = o["totals"]["sellingSar"]
+    assert new_total > 1411.78 and o["pending"] == ["approval"]
     assert client.patch("/api/orders/T-2", json=APPROVE).status_code == 409  # old total
-    o = client.patch("/api/orders/T-2", json={**APPROVE, "approvedTotalSar": 1450}).json()
-    assert o["status"] == "approved" and o["approvedTotalSar"] == 1450
-    r = client.patch("/api/orders/T-2", json={"status": "draft", "sellingSar": 1500})
-    assert r.status_code == 409  # price edits are checked before the status change
+    o = client.patch("/api/orders/T-2", json={**APPROVE, "approvedTotalSar": new_total}).json()
+    assert o["status"] == "approved" and o["approvedTotalSar"] == new_total
 
 
-def test_approval_needs_a_selling_price_not_below_landed_cost():
+def test_engine_totals_cannot_be_typed_in():
     client.post("/api/orders", json=READY)
-    # The case found in review: re-priced below landed cost in draft, then approved and sent.
-    assert client.patch("/api/orders/T-2", json={"sellingSar": 1000}).status_code == 200
-    r = client.patch("/api/orders/T-2", json={**APPROVE, "approvedTotalSar": 1000})
-    assert r.status_code == 409 and "below the landed cost" in r.json()["detail"]
-    assert client.get("/api/orders/T-2").json()["status"] == "draft"
-    # A manual order without a selling price, or without a landed cost, cannot be approved.
+    r = client.patch("/api/orders/T-2", json={"sellingSar": 1000})
+    assert r.status_code == 409 and "come from the engine" in r.json()["detail"]
+    assert client.post("/api/orders", json={**READY, "request_id": "T-3", "totals": {"sellingSar": 5}}).status_code == 400
+    assert client.get("/api/orders/T-2").json()["totals"]["sellingSar"] == 1411.78
+
+
+def test_removed_shipping_empties_the_total_and_blocks_approval():
+    # The case found in review: shipping removed from a computed draft, old total approved and sent.
+    client.post("/api/orders", json=READY)
+    o = client.patch("/api/orders/T-2", json={"inputs": {"shippingSar": None}}).json()
+    assert o["totals"]["sellingSar"] is None and o["totals"]["landedSar"] is None and "shipping" in o["pending"]
+    r = client.patch("/api/orders/T-2", json=APPROVE)
+    assert r.status_code == 409 and client.get("/api/orders/T-2").json()["status"] == "draft"
+    # Evidence is re-checked at approval time too: a stale shipping check date blocks it.
+    client.patch("/api/orders/T-2", json={"inputs": {"shippingSar": 400,
+                 "shippingEvidence": {"url": "https://www.shopandship.com/ar/ratecalculator", "checkedOn": "2020-01-01"}}})
+    r = client.patch("/api/orders/T-2", json=APPROVE)
+    assert r.status_code == 409 and "shipping_source" in r.json()["detail"]
+
+
+def test_only_engine_orders_can_be_approved_here():
+    # Manual totals (here a selling price below landed cost) can never be approved from the register.
     client.post("/api/orders", json={"id": "T-M", "car": "Test car M", "status": "draft"})
-    r = client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad", "approvedTotalSar": 0})
-    assert r.status_code == 409 and "selling price is required" in r.json()["detail"]
-    client.patch("/api/orders/T-M", json={"sellingSar": 500})
-    r = client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad", "approvedTotalSar": 500})
-    assert r.status_code == 409 and "landed cost is required" in r.json()["detail"]
-    client.patch("/api/orders/T-M", json={"landedSar": 400})
-    assert client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad",
-                                                  "approvedTotalSar": True}).status_code == 409
-    assert client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad",
-                                                  "approvedTotalSar": 500}).status_code == 200
+    client.patch("/api/orders/T-M", json={"sellingSar": 300, "landedSar": 400})
+    r = client.patch("/api/orders/T-M", json={"status": "approved", "approvedBy": "Fahad", "approvedTotalSar": 300})
+    assert r.status_code == 409 and "engine-computed" in r.json()["detail"]
+    # Historical imports still need a selling price at or above landed cost.
     assert client.post("/api/orders", json=[{"id": "T-N", "status": "delivered", "approvedBy": "Fahad",
                                              "approvedTotalSar": 100, "totals": {"sellingSar": 100}}]).status_code == 409
+    assert client.post("/api/orders", json=[{"id": "T-O", "status": "delivered", "approvedBy": "Fahad",
+                                             "approvedTotalSar": 90,
+                                             "totals": {"sellingSar": 90, "landedSar": 100}}]).status_code == 409
 
 
 def test_back_to_draft_needs_fresh_approval():

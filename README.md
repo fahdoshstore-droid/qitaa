@@ -42,7 +42,7 @@ FastAPI keeps the dialect catalog, webhook and JSONL leads. An OEM list separate
 
 - `POST /api/orders` يحفظ طلبًا أو قائمة طلبات. إذا احتوى الطلب على `parts` تُحسب مبالغه بنفس محرك `/api/parts/add-to-cart`.
 - `GET /api/orders` يعرض الطلبات مع المحصّل وعدد كل حالة. `GET /api/orders/{id}` لطلب واحد.
-- `PATCH /api/orders/{id}` يغيّر الحالة أو المبالغ، وكل تغيير حالة يُسجَّل في `history`.
+- `PATCH /api/orders/{id}` يغيّر الحالة، أو مدخلات طلب المحرك (`inputs`) فيُعاد حسابه من المحرك. إجماليات طلبات المحرك لا تُعدَّل يدويًا، وكل تغيير حالة يُسجَّل في `history`. الطلبات اليدوية للتاريخ فقط ولا تُعتمد من السجل.
 - الحالات بالترتيب: draft، approved، quoted، invoiced، paid، purchased، shipped، delivered، cancelled.
 - الحالة تتقدم خطوة واحدة فقط (الحقل `next` في `GET /api/orders` يبيّن المسموح). لا تتقدم وفي `pending` شيء، والخروج من draft يحتاج `approvedBy` و`approvedTotalSar` مساوياً لسعر البيع، وسعر بيع لا يقل عن التكلفة الواصلة. بعد الاعتماد تُقفل المبالغ إلا `collectedSar`.
 - صفحة [/orders](http://127.0.0.1:3456/orders) تعرض السجل وتغيّر الحالة.
